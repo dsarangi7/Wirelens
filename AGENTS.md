@@ -13,7 +13,8 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 ## Run and test
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
-node tests/guide.test.js                           # must stay green (55+ checks)
+node tests/guide.test.js                           # must stay green (66+ checks)
+node tests/admin.test.js                           # admin service (users file editor), 11 checks
 ```
 Confidential project racks also have their own tests (see the project's AGENTS.md); run them before you finish.
 The page must be served over http (it fetches JSON and GLB). After a change, hard-reload the browser.
@@ -36,11 +37,15 @@ The page must be served over http (it fetches JSON and GLB). After a change, har
 ## Layout
 ```
 index.html, js/guide-data.js, js/guide3d.js, js/cad.js   the app
-js/racks.js              rack navigation: home dashboard (no ?rack=) + collapsible rack rail in the viewer
+js/racks.js              home page (no ?rack=): project folders + scrolling tutorial; collapsible rack rail in the viewer
+js/admin.js              home page "Users" tab for admins (talks to deploy/admin through nginx at admin-api/)
 assets/guide/            published racks: <id>.json, <id>.glb, racks.json (picker list)
-tools/step-to-guide.py   SolidWorks STEP -> <id>.glb + <id>.parts.json (cascadio, trimesh, fast-simplification, scipy)
+tools/step-to-guide.py   SolidWorks STEP -> <id>.glb + <id>.parts.json (cascadio, trimesh, fast-simplification, scipy);
+                         --profile, --axes, --mirror-x (see below), --keep, --front-ports, --hull
 tools/make-guide-rack.js rack JSON from a DXF, or from parts.json with --step (S10195 family)
-tests/guide.test.js      engine tests
+tests/guide.test.js      engine tests;  tests/admin.test.js  admin service tests
+deploy/                  production server: Update-Wirelens.ps1, Make-ServerPackage.ps1, SERVER.md, nginx-wirelens.conf,
+                         admin/wirelens-admin.js (+ .example.json config)
 skills/wirelens/         agent skill files (copy of .claude/skills/wirelens): read SKILL.md
 projects/                LOCAL ONLY, git-ignored: confidential projects (rules, builders, CAD, tests, notes)
 projects/racks.local.json  local rack entries {id, label, url, project, group, title, desc} for confidential racks
@@ -53,6 +58,9 @@ docs/wiring-guide-3d.md  routing rules, assumptions
 Engine data is in **mm**; the three.js scene is in metres (`MM = 0.001`).
 x to the right **seen from the front**, y up, z = 0 at the module front faces, negative towards the rear.
 STEP files in another frame are rotated by `step-to-guide.py --axes` (`yzx`, `-zyx`).
+`--mirror-x module,ssc,acdp,jb`: when the built rack is the CAD's mirror image (e.g. the control box was moved to the other
+end after the CAD was made). The rack is flipped left-right; parts of the listed layers, and parts inside them, keep their own
+handedness (they only move), so sockets stay in their real order. Frame, ducts, trunk and panel stay mirrored.
 
 ## Rack JSON features an agent will meet
 `parts[{id,kind,x0..z1,ports,labels,portLabels,portConn,portFront,slotTop}]`, `geom` (posts, clamps, trays, panel side,
@@ -60,9 +68,48 @@ STEP files in another frame are rotated by `step-to-guide.py --axes` (`yzx`, `-z
 `labelModules`, `cables[]` (explicit list with `facts`, `holder{panel,n,pn,side,riserX}`, `holderTn`, `group`,
 precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `assumptions`. Details: SKILL.md.
 
+## Home page (`js/racks.js`, `index.html` #home)
+- Hero (title with an animated wire, AYK logo spinning in a glass panel), then a split: scrolling tutorial on the left
+  (a pinned sketch `#tm`; each `.tstep` sets `data-screen` / `data-mode` / `data-hl`), projects on the right (sticky).
+- Projects show as folders (`#project=<name>` in the URL, Back closes it); search covers every project.
+- Home colours are neutral graphite (`body.home` overrides the CSS variables); the rack viewer keeps its blue theme.
+- If you edit the inline CSS, check the braces balance: one stray `}` once dropped the `aside { min-height: 0 }` rule, so long
+  harness lists stretched the page to 4500 px and broke the 3D view and the mouse.
+
+## Logins and the admin panel
+- The production site is behind nginx `auth_basic`; the users file (`email:$apr1$...`) lives in the nginx `conf` folder,
+  never in the repo. Hash lines can be made with `apr1()` from `deploy/admin/wirelens-admin.js` or `openssl passwd -apr1`.
+- `deploy/admin/wirelens-admin.js` (Node, no packages) edits that file. It listens on 127.0.0.1 only; nginx forwards
+  `/wirelens/admin-api/` to it with `X-Remote-User`; only admins named in its config file may change users. Writes need the
+  `X-Requested-With: wirelens` header (blocks cross-site forms). nginx reads the users file on every request: no reload.
+- `js/admin.js` shows "Signed in as" and, for admins, the Users tab (add with a generated password, reset, remove, change own
+  password). Without the service (local dev server) it stays hidden.
+- Local test of the panel without nginx: `node deploy/admin/wirelens-admin.js <cfg.json> --dev you@example.com --static .`
+  with a THROWAWAY users file in the config.
+- Never put a real password, email list or users file in the repo.
+
+## Production server (details: `deploy/SERVER.md`, and the `ayk-server-deploy` skill if you have it)
+- Windows server, the existing nginx serves the site as static files from a git clone; code comes from the company Gitea
+  with `git pull` (`deploy/Update-Wirelens.ps1`). No nginx reload for code updates.
+- Confidential project data (`projects/`) never goes through git: `deploy/Make-ServerPackage.ps1` zips `racks.local.json` and
+  each listed rack's `.json` / `.glb` into `dist/` (git-ignored); on the server `Update-Wirelens.ps1 -DataZip <zip>` mirrors it in.
+- The admin service runs as a Task Scheduler task (SYSTEM, at startup, restart on failure), not PM2: PM2 on that server is
+  resurrected as SYSTEM, so an Administrator PM2 list would not survive a reboot. `Update-Wirelens.ps1` restarts the task.
+- The public GitHub Pages site shows only the demo racks. Customer projects go on the company server behind the login,
+  never on GitHub Pages (owner decision, Dec 2026).
+
+## CAD input notes
+- Native SolidWorks files (Pack and Go) are not read by the tools: export one STEP of the whole assembly. SolidWorks 2025
+  on the development PC can do it unattended through VBScript (`CreateObject("SldWorks.Application")`, `OpenDoc`, `SaveAs3`);
+  PowerShell COM fails there with TYPE_E_ELEMENTNOTFOUND, and `OpenDoc6` needs by-reference ints VBScript cannot pass.
+- Without a DXF, a front wiring diagram can be read from its PDF: AutoCAD PDFs keep the vectors, so cables are told apart
+  by colour and line width (pymupdf `get_drawings()`), labels come from `get_text('words')`.
+- AutoCAD `*.dwg` files are git-ignored like the other drawings.
+
 ## Workflow that worked
 1. Plan first, step by step, and confirm open questions with the owner (they answer quickly).
 2. Read the source drawing / technote yourself (pypdf / pymupdf / ezdxf in a scratch venv; run untrusted files with `python -I`).
 3. Change the generic engine only when needed; put project facts in the project folder.
 4. Rebuild, run every test suite, then check in the browser (rear, front, simplified, one cable per category).
-5. Write what you learned into the project README / AGENTS.md so the next agent can continue.
+5. Write what you learned into the project README / AGENTS.md so the next agent can continue, and update THIS file and
+   `skills/wirelens/SKILL.md` when the app, tools or deployment change (they fell 8 commits behind once).

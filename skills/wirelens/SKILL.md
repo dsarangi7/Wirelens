@@ -7,7 +7,7 @@ description: Build and extend Wirelens, the interactive 3D customer wiring guide
 
 Project root: `G:\WiringTool\Wirelens` (copied from WireFlow's `wiring-guide.html`).
 Run: `python -m http.server 8090 --bind 127.0.0.1` in the root, then open `http://127.0.0.1:8090/?rack=<id>`.
-Test: `node tests/guide.test.js` (53 checks). Keep it green; add checks for every new rack.
+Test: `node tests/guide.test.js` (66 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
 
 ## Conventions
 - Pure front end, no build. Classic script `js/guide-data.js` (globals, `module.exports` for Node) loads before the ES module `js/guide3d.js`.
@@ -103,7 +103,29 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
   - 10 customer connections vs 8 holders (2 extras flagged).
   - The CAD MSM has 12 RJ45 + 10 round sockets, so MSM/ACDP ports use the technote figure.
 
+## CAD and drawing input
+- Native SolidWorks (Pack and Go) is not read: export ONE STEP of the whole assembly. SolidWorks 2025 on the dev PC does it
+  unattended via VBScript: `Set sw = CreateObject("SldWorks.Application")`, `sw.OpenDoc(path, 2)`, `doc.SaveAs3(out, 0, 1)`
+  (PowerShell COM fails with TYPE_E_ELEMENTNOTFOUND; `OpenDoc6` needs by-reference ints VBScript cannot pass). About 5 min for
+  a 4,500-component rack; default export is AP203, which the tools read.
+- No DXF? AutoCAD PDFs keep the vectors: pymupdf `get_drawings()` gives every path with colour and width (cable kinds by colour),
+  `get_text('words')` the labels with positions. Fit drawing points to the CAD with anchors measured in both (SSC and JB plugs).
+- Check the CAD date against the drawing revision: a later drawing revision can move devices (e.g. the control box moved to the other end; use `--mirror-x`).
+
+## Home page and logins
+- Home (`js/racks.js`, `index.html` #home): hero, then scrolling tutorial (left, pinned sketch `#tm`; each `.tstep` sets
+  `data-screen` / `data-mode` / `data-hl`) and project folders (right, sticky; `#project=<name>`, Back closes it; search covers
+  all projects). Neutral colours on `body.home` only.
+- Logins: nginx `auth_basic` + a users file outside the repo. Admin service `deploy/admin/wirelens-admin.js` (127.0.0.1,
+  nginx passes `X-Remote-User`, admins from its config, writes need `X-Requested-With: wirelens`); `js/admin.js` = Users tab.
+  Dev test: `node deploy/admin/wirelens-admin.js <cfg> --dev you@example.com --static .` with a throwaway users file.
+- Server: code by `git pull` (`deploy/Update-Wirelens.ps1`), project data by `deploy/Make-ServerPackage.ps1` -> `dist/` zip ->
+  `Update-Wirelens.ps1 -DataZip`. Admin service = Task Scheduler task (SYSTEM), not PM2. Details: `deploy/SERVER.md`.
+- Customer projects never on GitHub Pages (public): company server behind the login only.
+
 ## Viewer gotchas
+- Inline CSS: check the braces balance after editing. A stray `}` dropped `aside { min-height: 0 }`; long harness lists then
+  stretched the page and broke the 3D view and the mouse.
 - CSS2DRenderer sets a z-index on each label, so `#view` needs `z-index: 0` or the labels cover the info card.
 - The CAD fades (`cadGhost`) while a cable is selected. The duct layer is always at 0.12 opacity.
 - Use flat shading for the CAD (the GLB has no normals).
@@ -114,6 +136,9 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 `python -I tools/step-to-guide.py --profile <project>/step-profile.json --axes yzx --face-cap 300 --hull <STEP> <id> <out_dir>`
 - `--profile <file.json>`: `{"drop": "<extra regex>", "layers": [[layer, [name regexes], "#colour"], ...]}` for racks whose part numbers differ.
   Keep a confidential project's profile in its git-ignored folder, never in `tools/`.
+- `--mirror-x module,ssc,acdp,jb`: the built rack is the CAD's mirror image (control box moved to the other end after the CAD).
+  Flips left-right; parts of those layers, and parts inside them, keep their own handedness (only move), so sockets keep their
+  real order. Frame, ducts, trunk and panel stay mirrored. Shifts so x, y start at 0 and z = 0 at the module fronts.
 - `--axes`: when the STEP frame is not the guide frame. `yzx`: x = depth, y = along, z = up. `-zyx`: y = up, z = along, x = depth.
   The model is then shifted so x, y start at 0 and z = 0 at the module front faces.
 - `--hull` (needs scipy): convex hull for parts still > 3x the face cap after decimation (connectors, fasteners): about 19 MB -> 8 MB.
