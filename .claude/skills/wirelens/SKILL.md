@@ -7,7 +7,7 @@ description: Build and extend Wirelens, the interactive 3D customer wiring guide
 
 Project root: `G:\WiringTool\Wirelens` (copied from WireFlow's `wiring-guide.html`).
 Run: `python -m http.server 8090 --bind 127.0.0.1` in the root, then open `http://127.0.0.1:8090/?rack=<id>`.
-Test: `node tests/guide.test.js` (66 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
+Test: `node tests/guide.test.js` (73 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
 
 ## Conventions
 - Pure front end, no build. Classic script `js/guide-data.js` (globals, `module.exports` for Node) loads before the ES module `js/guide3d.js`.
@@ -122,6 +122,14 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Server: code by `git pull` (`deploy/Update-Wirelens.ps1`), project data by `deploy/Make-ServerPackage.ps1` -> `dist/` zip ->
   `Update-Wirelens.ps1 -DataZip`. Admin service = Task Scheduler task (SYSTEM), not PM2. Details: `deploy/SERVER.md`.
 - Customer projects never on GitHub Pages (public): company server behind the login only.
+
+## Device view and harness kit
+- Device view: click a device (invisible pick boxes from part boxes; cables/ports on its face win), search its name, or
+  `#dev=<id>`. All its cables lit together, harness tags, running lights, card with port → other end and lengths.
+  Engine `guideDeviceCables`. A cable opened from a group gets a "← back" button.
+- Kit tab: `guideKits(rows, {by: 'type'|'number', scope: 'front'|'rear'|'all'})`. Type = category + kinds at both ends
+  (`guideHarnesses` rows carry `ends`). One example per group in the model ("name ×qty"); a group lights every place
+  (`#kit=<code>`), tagged with number or length. Default by type (unique numbers per cable make "by number" ×1).
 
 ## Viewer gotchas
 - Inline CSS: check the braces balance after editing. A stray `}` dropped `aside { min-height: 0 }`; long harness lists then

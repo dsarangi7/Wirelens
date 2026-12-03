@@ -21,3 +21,6 @@ dist/
 *.dwg
 *.DWG
 P[0-9][0-9][0-9][0-9]/
+
+# Project archives (customer data): local only
+*.zip

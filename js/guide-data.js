@@ -471,8 +471,72 @@ function guideRouteLength(legs) {
 }
 function guideHarnesses(rack, cables) {
   const list = cables || guideCables(rack), lanes = guideLanes(list);
+  const kind = e => { if (!e.dev) return 'customer'; const p = (rack.parts || []).find(x => x.id === e.dev); return p ? p.kind : 'device'; };
   return list.map(c => ({ id: c.id, harness: guideHarnessNo(c), assumed: !!c.pnAssumed, title: c.title, cat: c.cat, front: !!c.front,
-    group: c.group || '', length: guideRouteLength(guideRoute(rack, c, lanes.get(c.id))) }));
+    group: c.group || '', part: c.part || '', ends: [kind(c.from), c.holder && c.to.ext ? 'panel' : kind(c.to)].sort(),
+    length: guideRouteLength(guideRoute(rack, c, lanes.get(c.id))) }));
 }
 
-if (typeof module !== 'undefined') module.exports = { GUIDE_INLINE, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses };
+/**
+ * Harness kit: the cables grouped so installers pick the right quantity of each and fit them together.
+ * by 'type' (default): what the cable connects (category + the kinds of device at both ends, e.g. module <-> module DC),
+ *   whatever its harness number; `numbers` lists the different harness numbers in the group.
+ * by 'number': numbered cables by harness number; unnumbered ones by category + cable type + length (lengths within `tol`
+ *   mm of the group's shortest piece count as the same harness), coded T1, T2 ... in list order.
+ * @param {Array} rows   guideHarnesses() rows
+ * @param {Object} opts  {by: 'type' | 'number', scope: 'front' | 'rear' | 'all' (default all), tol: mm (default 60)}
+ * @return {Array<{key, code, name, harness, numbers, assumed, cat, part, front, qty, length, lengthMax, ids, rep}>}  rep = example cable id
+ */
+const GUIDE_CAT_SHORT = { acP: 'AC P', acB: 'AC B', comm: 'comm', estop: 'E-stop', ext: 'customer', dc: 'DC', hvil: 'HVIL', valve: 'valve' };
+const GUIDE_KIND_NAME = { module: 'module', ssc: 'SSC', msm: 'MSM', acdp: 'ACDP', jb: 'junction box', panel: 'panel', customer: 'customer', device: 'device' };
+function guideKits(rows, opts) {
+  const o = opts || {}, scope = o.scope || 'all', tol = o.tol != null ? o.tol : 60;
+  const list = rows.filter(r => scope === 'all' || (scope === 'front') === !!r.front);
+  if (o.by === 'type') {
+    const groups = new Map();
+    for (const r of list) { const e = r.ends || ['device', 'device'], key = 'K:' + r.cat + '|' + e.join('|');
+      if (!groups.has(key)) groups.set(key, { key, cat: r.cat, front: r.front, ends: e, rows: [] }); groups.get(key).rows.push(r); }
+    const nm = k => GUIDE_KIND_NAME[k] || k, cap = t => t[0].toUpperCase() + t.slice(1);
+    return [...groups.values()].map(g => {
+      const ls = g.rows.map(r => r.length), ids = g.rows.map(r => r.id).sort(), numbers = [...new Set(g.rows.map(r => r.harness).filter(Boolean))].sort();
+      const name = cap(nm(g.ends[0])) + ' ↔ ' + nm(g.ends[1]) + ' · ' + (GUIDE_CAT_SHORT[g.cat] || g.cat);
+      return { key: g.key, code: name, name, harness: '', numbers, assumed: g.rows.some(r => r.assumed), cat: g.cat, part: g.rows[0].part, front: g.front,
+        qty: g.rows.length, length: Math.min(...ls), lengthMax: Math.max(...ls), ids, rep: ids[0] };
+    }).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+  }
+  const kits = [];
+  for (const r of list.filter(r => r.harness)) {
+    let k = kits.find(x => x.harness === r.harness);
+    if (!k) kits.push(k = { key: 'H:' + r.harness, harness: r.harness, assumed: false, cat: r.cat, part: r.part, front: r.front, rows: [] });
+    k.rows.push(r); k.assumed = k.assumed || !!r.assumed;
+  }
+  const loose = list.filter(r => !r.harness).sort((a, b) => a.cat.localeCompare(b.cat) || a.part.localeCompare(b.part) || a.length - b.length || a.id.localeCompare(b.id));
+  for (const r of loose) {
+    const k = kits.find(x => !x.harness && x.cat === r.cat && x.part === r.part && r.length - x.rows[0].length <= tol);
+    if (k) k.rows.push(r);
+    else kits.push({ key: 'T:' + r.cat + '|' + r.part + '|' + r.length, harness: '', assumed: false, cat: r.cat, part: r.part, front: r.front, rows: [r] });
+  }
+  let t = 0;
+  return kits.sort((a, b) => (a.harness ? 0 : 1) - (b.harness ? 0 : 1) || a.harness.localeCompare(b.harness) || a.cat.localeCompare(b.cat) || a.rows[0].length - b.rows[0].length)
+    .map(k => {
+      const ls = k.rows.map(r => r.length), ids = k.rows.map(r => r.id).sort();
+      const code = k.harness || 'T' + (++t);
+      return { key: k.key, code, name: code, harness: k.harness, numbers: k.harness ? [k.harness] : [], assumed: k.assumed, cat: k.cat, part: k.part, front: k.front,
+        qty: k.rows.length, length: Math.min(...ls), lengthMax: Math.max(...ls), ids: ids, rep: ids[0] };
+    });
+}
+
+/**
+ * Every cable that starts or ends on one device (an SSC, MSM, ACDP, junction box, module ...).
+ * @return {Array<{id, end: 'from' | 'to'}>}  end = which end of the cable is on that device
+ */
+function guideDeviceCables(cables, dev) {
+  const out = [];
+  for (const c of cables) {
+    if (c.from && c.from.dev === dev) out.push({ id: c.id, end: 'from' });
+    else if (c.to && c.to.dev === dev) out.push({ id: c.id, end: 'to' });
+  }
+  return out;
+}
+
+if (typeof module !== 'undefined') module.exports = { GUIDE_INLINE, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };

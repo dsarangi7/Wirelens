@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const D = new Function(fs.readFileSync(path.join(ROOT, 'js', 'guide-data.js'), 'utf8') +
-  '\nreturn { GUIDE_INLINE, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo };')();
+  '\nreturn { GUIDE_INLINE, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo, guideKits, guideDeviceCables };')();
 const rack = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'guide', 's10195.json'), 'utf8'));
 
 let passed = 0; const failed = [];
@@ -166,6 +166,28 @@ ok('geom.posts: explicit post list overrides the evenly spaced pattern', (() => 
     const h = hr.find(x => x.id === c.id); return h.length === Math.ceil(sum(legs.filter(l => !l.customer)) / 10) * 10 && h.length < Math.ceil(sum(legs) / 10) * 10; })());
   ok('harness number: from the holder P/N, "AYK P/N" or "Harness number" facts, blank when not numbered', D.guideHarnessNo({ holder: { pn: 'H1234501' } }) === 'H1234501'
     && D.guideHarnessNo({ facts: [['Harness number', 'H1234502']] }) === 'H1234502' && D.guideHarnessNo({ facts: [['Harness number', '– (not numbered)']] }) === ''); }
+
+/* harness kit (Kit tab) and device view */
+{ const R = (id, harness, cat, part, len, front) => ({ id, harness, cat, part, length: len, front: !!front, assumed: false });
+  const rows = [R('a', 'H1000001', 'dc', 'link', 350, 1), R('b', 'H1000001', 'dc', 'link', 360, 1), R('c', '', 'dc', 'link', 400, 1), R('d', '', 'dc', 'link', 430, 1),
+    R('e', '', 'dc', 'link', 900, 1), R('f', '', 'comm', 'cat6', 400, 1), R('g', 'H1000002', 'acP', 'power', 2000, 0)];
+  const k = D.guideKits(rows, { scope: 'front' });
+  ok('kit: numbered cables group by harness number, with quantity and an example cable', k[0].code === 'H1000001' && k[0].qty === 2 && k[0].rep === 'a' && k[0].ids.join() === 'a,b');
+  ok('kit: unnumbered cables group by type and length (within 60 mm), coded T1, T2 ...', k.filter(x => !x.harness).map(x => x.code + ':' + x.qty + ':' + x.length).join() === 'T1:1:400,T2:2:400,T3:1:900'
+    && k.find(x => x.code === 'T2').ids.join() === 'c,d');
+  ok('kit: scope front / rear / all', D.guideKits(rows, { scope: 'rear' }).map(x => x.code).join() === 'H1000002' && D.guideKits(rows).length === k.length + 1);
+  ok('kit: every cable of the rack is in exactly one kit', (() => { const hr = D.guideHarnesses(rack), all = D.guideKits(hr).flatMap(x => x.ids);
+    return all.length === hr.length && new Set(all).size === hr.length; })());
+  const T = (id, harness, cat, a, b, len) => Object.assign(R(id, harness, cat, 'x', len, 1), { ends: [a, b] });
+  const kt = D.guideKits([T('a', 'H1000001', 'dc', 'module', 'module', 350), T('b', 'H1000002', 'dc', 'module', 'module', 900), T('c', '', 'dc', 'module', 'ssc', 700),
+    T('d', 'H1000003', 'comm', 'module', 'module', 350)], { by: 'type' });
+  ok('kit by type: what the cable connects, whatever its number; lists the numbers', kt[0].name === 'Module ↔ module · DC' && kt[0].qty === 2 && kt[0].numbers.join() === 'H1000001,H1000002'
+    && kt[0].length === 350 && kt[0].lengthMax === 900 && kt.length === 3);
+  ok('kit by type: every cable of the rack is in exactly one group', (() => { const hr = D.guideHarnesses(rack), all = D.guideKits(hr, { by: 'type' }).flatMap(x => x.ids);
+    return all.length === hr.length && new Set(all).size === hr.length && hr.every(h => h.ends.length === 2); })());
+  const cs = D.guideCables(rack), dv = D.guideDeviceCables(cs, 'SSC1');
+  ok('device view: every cable on SSC1, with the end that is on it', dv.length === cs.filter(c => c.from.dev === 'SSC1' || c.to.dev === 'SSC1').length && dv.length >= 4
+    && dv.every(d => cs.find(c => c.id === d.id)[d.end].dev === 'SSC1')); }
 
 /* rack navigation (js/racks.js): home dashboard and rail grouping */
 const NAV = require(path.join(__dirname, '..', 'js', 'racks.js'));

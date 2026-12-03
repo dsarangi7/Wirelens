@@ -13,7 +13,10 @@ let G = GUIDE_GEOM, SIDE = -1;     /* rack geometry and panel end (-1 left, +1 r
 const $ = id => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const state = { rack: null, cables: [], routes: new Map(), sel: null, step: 0, playing: false, cats: new Set(Object.keys(GUIDE_CATS)), query: '' };
+const state = { rack: null, cables: [], routes: new Map(), sel: null, step: 0, playing: false, cats: new Set(Object.keys(GUIDE_CATS)), query: '',
+  group: null, back: null, kitScope: 'front', kitBy: 'type', showTags: true };
+try { const v = localStorage.getItem('wirelens.kitScope'); if (['front', 'rear', 'all'].includes(v)) state.kitScope = v;
+  if (localStorage.getItem('wirelens.kitBy') === 'number') state.kitBy = 'number'; if (localStorage.getItem('wirelens.tags') === '0') state.showTags = false; } catch (e) { /* no storage */ }
 const cableMeshes = new Map();   /* id -> [{mesh, leg}] */
 const portMeshes = [];
 const pickables = [];
@@ -73,6 +76,7 @@ const MAT = {
  * `simple`; the real SolidWorks model, when the rack has one, in `cad`. */
 const simple = new THREE.Group(); scene.add(simple);
 const cad = new THREE.Group(); cad.visible = false; scene.add(cad);
+const PICK_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 });
 const box = (w, h, d, mat, x, y, z, parent) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); (parent || simple).add(m); return m; };
 
 /* Loads rack.model, or every entry of rack.models ({url, matrix: 16 numbers, column-major, model units -> guide metres}). */
@@ -129,6 +133,10 @@ function buildRack(rack) {
     const d = p.z0 != null ? -p.z0 : p.kind === 'jb' ? 300 : depth;
     const m = box(w * MM, h * MM, d * MM, MAT[p.kind] || MAT.module, (p.x0 + p.x1) / 2 * MM, (p.y0 + p.y1) / 2 * MM, -d / 2 * MM);
     m.userData = { type: 'part', part: p };
+    /* invisible click box (the CAD model is one mesh per layer, so devices are picked by their measured box) */
+    const hit = new THREE.Mesh(new THREE.BoxGeometry((p.x1 - p.x0) * MM, (p.y1 - p.y0) * MM, d * MM), PICK_MAT);
+    hit.position.set((p.x0 + p.x1) / 2 * MM, (p.y0 + p.y1) / 2 * MM, ((p.z1 != null ? p.z1 : 0) - d / 2) * MM);
+    hit.userData = { type: 'part', part: p }; scene.add(hit); pickables.push(hit);
     if (p.kind !== 'module') {
       const tag = document.createElement('div'); tag.className = 'lbl'; tag.textContent = p.id;
       for (const side of [1, -1]) {
@@ -327,13 +335,23 @@ spark.visible = false; scene.add(spark);
 const glow = new THREE.PointLight(0x9fd3ff, 0.25, 0.35); spark.add(glow);
 
 function applyHighlight() {
-  const sel = state.sel;
-  cadGhost(!!sel);
+  const sel = state.sel, grp = state.group, kv = kitView();
+  /* group (device view / kit) or the Kit tab's overview (one example of each harness type) */
+  const kits = kv ? kitList() : null;
+  const reps = kits ? spreadReps(kits) : null;
+  const ids = grp ? new Set(grp.ids) : reps ? new Set(reps.values()) : null;
+  cadGhost(!!(sel || ids));
   for (const c of state.cables) {
     const visible = shown(c);
     cableMeshes.get(c.id).forEach((e, i) => {
-      e.grp.visible = !!(visible || (sel && sel.id === c.id));   /* three.js hides only on === false */
-      if (!sel) { e.mat.opacity = 1; e.mat.emissiveIntensity = 0; if (e.grp.userData.tag) e.grp.userData.tag.visible = false; return; }
+      e.grp.visible = !!(visible || (sel && sel.id === c.id) || (ids && ids.has(c.id)));   /* three.js hides only on === false */
+      if (!sel && ids) {
+        const on = ids.has(c.id);
+        e.mat.opacity = on ? 1 : 0.06; e.mat.depthWrite = on; e.mat.emissiveIntensity = on ? 0.35 : 0;
+        if (e.grp.userData.tag) e.grp.userData.tag.visible = false;
+        return;
+      }
+      if (!sel) { e.mat.opacity = 1; e.mat.depthWrite = true; e.mat.emissiveIntensity = 0; if (e.grp.userData.tag) e.grp.userData.tag.visible = false; return; }
       const mine = sel.id === c.id;
       const cur = mine && i === state.step, done = mine && i < state.step;
       e.mat.opacity = mine ? (cur || done ? 1 : 0.35) : 0.07;
@@ -342,8 +360,17 @@ function applyHighlight() {
       if (e.grp.userData.tag) e.grp.userData.tag.visible = mine && i <= state.step;
     });
   }
+  /* floating harness tags: one per example in the Kit overview ("H1234501 ×14"), one per cable in a group */
+  const want = new Map();
+  if (!sel && state.showTags) {
+    if (kits) for (const k of kits) want.set(reps.get(k.key), `${esc(k.name)}<b>×${k.qty}</b>`);
+    else if (grp) for (const id of grp.ids) { const h = harnessOf(id); want.set(id, esc(h.harness || (grp.kind === 'kit' ? h.length + ' mm' : GUIDE_CATS[h.cat].label.split(' ')[0]))); }
+  }
+  for (const [id, o] of tagObjs) if (!want.has(id)) o.visible = false;
+  for (const [id, html] of want) { const o = tagFor(id); o.element.innerHTML = html; o.visible = true; }
+  const ends = grp ? state.cables.filter(c => grp.ids.includes(c.id)).flatMap(c => [c.from, c.to]) : sel ? [sel.from, sel.to] : [];
   for (const m of portMeshes) {
-    const on = sel && ((sel.from.dev === m.userData.dev && sel.from.port === m.userData.port) || (sel.to.dev === m.userData.dev && sel.to.port === m.userData.port));
+    const on = ends.some(e => e.dev === m.userData.dev && e.port === m.userData.port);
     m.material.emissive = new THREE.Color(on ? 0xffd166 : 0x000000);
     m.material.emissiveIntensity = on ? 1.2 : 0;
   }
@@ -352,6 +379,8 @@ function applyHighlight() {
 let sparkT = 0;
 function selectCable(id, opts) {
   const c = state.cables.find(x => x.id === id);
+  state.back = c && opts && opts.back ? opts.back : null;   /* opened from a device view / kit: the card offers the way back */
+  if (state.group) { state.group = null; runs.length = 0; runPool.forEach(m => { m.visible = false; }); }
   state.sel = c || null; state.step = 0; sparkT = 0;
   if (c) setDrawer(false);
   renderCard(); renderList(); applyHighlight();
@@ -451,6 +480,7 @@ function renderChips() {
 }
 function renderList() {
   if (state.tab === 'harness') return renderHarness();
+  if (state.tab === 'kit') return renderKit();
   const q = state.query.trim().toLowerCase();
   const items = state.cables.filter(c => shown(c) && (!q || (c.title + ' ' + c.part + ' ' + c.id + ' ' + (c.to.ext || '')).toLowerCase().includes(q)));
   const groups = {};
@@ -458,10 +488,15 @@ function renderList() {
   const keys = Object.keys(groups).sort();
   /* each group is a dropdown: closed unless opened, searched, or holding the selected cable */
   const isOpen = k => !!q || openGroups.has(k) || (state.sel && groups[k].some(c => c.id === state.sel.id));
-  $('list').innerHTML = keys.length ? keys.map(k => `<details class="group" data-k="${esc(k)}"${isOpen(k) ? ' open' : ''}><summary>${esc(k.slice(2).trim())}<span class="n">${groups[k].length}</span></summary>` + groups[k].map(c =>
+  /* a search that names a device offers "all harnesses on it" first */
+  const devs = q.length >= 2 ? state.rack.parts.filter(p => p.id.toLowerCase() === q || (p.kind !== 'module' && p.id.toLowerCase().startsWith(q))).slice(0, 6) : [];
+  const devHtml = devs.map(p => { const n = guideDeviceCables(state.cables, p.id).length;
+    return n ? `<button class="item devhit" data-dev="${esc(p.id)}"><i></i><span>All harnesses on ${esc(p.id)} · ${n}<small>${esc(KINDS[p.kind] || p.kind)}: show them all at once</small></span></button>` : ''; }).join('');
+  $('list').innerHTML = devHtml + (keys.length ? keys.map(k => `<details class="group" data-k="${esc(k)}"${isOpen(k) ? ' open' : ''}><summary>${esc(k.slice(2).trim())}<span class="n">${groups[k].length}</span></summary>` + groups[k].map(c =>
     `<button class="item${state.sel && state.sel.id === c.id ? ' sel' : ''}" data-id="${c.id}"><i style="background:${GUIDE_CATS[c.cat].color}"></i><span>${esc(c.title)}<small>${esc(c.part)}</small></span></button>`).join('') + '</details>').join('')
-    : '<p style="color:var(--muted);padding:10px">No cable matches.</p>';
-  $('list').querySelectorAll('.item').forEach(b => b.onclick = () => selectCable(b.dataset.id));
+    : '<p style="color:var(--muted);padding:10px">No cable matches.</p>');
+  $('list').querySelectorAll('.item[data-id]').forEach(b => b.onclick = () => selectCable(b.dataset.id));
+  $('list').querySelectorAll('.item[data-dev]').forEach(b => b.onclick = () => openGroup(deviceGroup(b.dataset.dev)));
   $('list').querySelectorAll('details.group').forEach(d => d.ontoggle = () => { if (q) return; d.open ? openGroups.add(d.dataset.k) : openGroups.delete(d.dataset.k); });
 }
 const openGroups = new Set();
@@ -481,20 +516,23 @@ function renderHarness() {
   $('list').querySelectorAll('tbody tr').forEach(r => r.onclick = () => selectCable(r.dataset.id));
   $('csvBtn').onclick = () => downloadCsv(rows);
 }
-function downloadCsv(rows) {
+function saveCsv(lines, suffix) {
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });   /* BOM: Excel opens it as UTF-8 */
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = state.rack.name.replace(/[^\w.-]+/g, '_') + (suffix || '') + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function downloadCsv(rows, suffix) {
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
   const lines = [['Rack', 'Harness number', 'Number source', 'Cable id', 'From → To', 'Category', 'Group', 'Route length (mm)'].map(q).join(',')]
     .concat(rows.map(h => [state.rack.name, h.harness, h.harness ? (h.assumed ? 'Assumed (same kind as a labelled cable, confirm)' : 'Drawing') : '', h.id, h.title, (GUIDE_CATS[h.cat] || {}).label || h.cat, h.group, h.length].map(q).join(',')));
-  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });   /* BOM: Excel opens it as UTF-8 */
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = state.rack.name.replace(/[^\w.-]+/g, '_') + '_harnesses.csv'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  saveCsv(lines, (suffix || '') + '_harnesses');
 }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   state.tab = b.dataset.tab;
   document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('on', t === b); t.setAttribute('aria-selected', t === b); });
-  $('search').placeholder = state.tab === 'harness' ? 'Find a harness number or cable' : 'Find a cable or port (e.g. SSC3, EMS)';
-  renderList();
+  $('search').placeholder = state.tab === 'harness' ? 'Find a harness number or cable' : state.tab === 'kit' ? 'Find a harness number or type' : 'Find a cable, port or device (e.g. SSC3, EMS)';
+  renderList(); applyHighlight();
 });
 /* drag the right edge of the cable list to resize it (remembered per browser) */
 /* phones / portrait tablets: the cable list is a drawer */
@@ -537,7 +575,7 @@ function renderCard() {
   const wasHidden = card.hidden;
   const legs = state.routes.get(c.id), cat = GUIDE_CATS[c.cat], conn = GUIDE_CONNECTORS[c.conn] || {};
   card.hidden = false;
-  card.innerHTML = `
+  card.innerHTML = (state.back ? `<button class="btn backbtn" id="backBtn">← ${esc(state.back.kind === 'dev' ? 'All harnesses on ' + state.back.key : 'Kit ' + state.back.key + ' (×' + state.back.ids.length + ')')}</button><br>` : '') + `
     <span class="badge" style="color:${cat.color}">${esc(cat.label)}</span>
     <h2>${esc(c.title)}</h2>
     <div class="sub">${esc(endName(c.from))} → ${esc(endName(c.to))}</div>
@@ -565,6 +603,7 @@ function renderCard() {
   $('next').onclick = () => { play(false); setStep(state.step + 1); };
   $('playBtn').onclick = () => { if (state.playing) play(false); else { if (state.step >= legs.length - 1) setStep(0); else if (sparkT >= 1) sparkT = 0; play(true); } };
   $('close').onclick = () => { play(false); selectCable(null); };
+  if ($('backBtn')) $('backBtn').onclick = () => openGroup(state.back);
   $('minBtn').onclick = () => { card.classList.toggle('min'); $('minBtn').textContent = card.classList.contains('min') ? '▴' : '▾'; resize(); };
   card.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { setSpeed(b.dataset.speed); b.parentNode.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
   card.querySelectorAll('.steps li').forEach(li => li.onclick = () => { play(false); setStep(+li.dataset.i); });
@@ -572,7 +611,7 @@ function renderCard() {
   if (wasHidden) resize();
 }
 function renderPortCard(u) {
-  play(false); state.sel = null; applyHighlight(); renderList();
+  play(false); state.sel = null; state.back = null; state.group = null; runs.length = 0; runPool.forEach(m => { m.visible = false; }); applyHighlight(); renderList();
   const using = state.cables.filter(c => (c.from.dev === u.dev && c.from.port === u.port) || (c.to.dev === u.dev && c.to.port === u.port));
   const note = GUIDE_PORT_NOTES[u.kind + '.' + u.port] || (u.kind === 'msm' && /^SSC\dB$/.test(u.port) ? GUIDE_PORT_NOTES['msm.SSCxB'] : '');
   const conn = GUIDE_CONNECTORS[u.conn];
@@ -587,6 +626,160 @@ function renderPortCard(u) {
   resize();
 }
 
+/* ---------------- groups: device view + harness kit ----------------
+   A group = several cables shown at once (all lit, the rest faded), each with a floating harness tag and a light running
+   along it. Device view: every cable on one device (click the device, or search its name). Harness kit (Kit tab): every
+   cable of one harness type, so installers pick that quantity and fit them together. */
+const tagObjs = new Map();   /* cable id -> CSS2DObject (created when first needed) */
+function tagFor(id) {
+  if (tagObjs.has(id)) return tagObjs.get(id);
+  const list = cableMeshes.get(id).filter(e => !e.leg.customer);
+  const e = list.length ? list.reduce((a, b) => (b.curve.getLength() > a.curve.getLength() ? b : a)) : cableMeshes.get(id)[0];
+  const el = document.createElement('div'); el.className = 'lbl kit';
+  const o = new CSS2DObject(el); o.position.copy(e.curve.getPointAt(0.5)); o.visible = false; scene.add(o);
+  tagObjs.set(id, o); return o;
+}
+function kitList() {
+  if (!state.harness) state.harness = guideHarnesses(state.rack, state.cables);
+  const byId = new Map(state.cables.map(c => [c.id, c]));
+  return guideKits(state.harness.filter(h => shown(byId.get(h.id))), { scope: state.kitScope, by: state.kitBy });
+}
+/* the example cable shown for each kit: spread out so the tags do not sit on top of each other */
+function spreadReps(kits) {
+  const out = new Map(), used = [];
+  for (const k of kits.slice().sort((a, b) => a.qty - b.qty)) {   /* small groups first: they have the fewest choices */
+    let best = k.ids[0], bd = -1;
+    for (const id of k.ids.slice(0, 80)) {
+      const p = tagFor(id).position, d = used.length ? Math.min(...used.map(u => u.distanceTo(p))) : 1e9;
+      if (d > bd + 1e-6) { bd = d; best = id; }
+      if (bd > 0.6) break;
+    }
+    out.set(k.key, best); used.push(tagFor(best).position);
+  }
+  return out;
+}
+const kitView = () => !state.sel && !state.group && state.tab === 'kit';
+function harnessOf(id) { if (!state.harness) state.harness = guideHarnesses(state.rack, state.cables); return state.harness.find(h => h.id === id); }
+const KINDS = { ssc: 'SSC', msm: 'MSM', acdp: 'ACDP (AC distribution)', jb: 'Junction box', module: 'Battery module' };
+function deviceGroup(dev) {
+  const p = state.rack.parts.find(x => x.id === dev); if (!p) return null;
+  const links = guideDeviceCables(state.cables, dev);
+  return { kind: 'dev', key: dev, title: dev, part: p, ids: links.map(l => l.id), ends: new Map(links.map(l => [l.id, l.end])) };
+}
+function kitGroup(k) { return { kind: 'kit', key: k.code, title: k.code, kit: k, ids: k.ids.slice(), ends: new Map() }; }
+function openGroup(g, opts) {
+  if (!g) return;
+  play(false); state.sel = null; state.back = null; state.group = g;
+  setDrawer(false); buildRuns(); renderGroupCard(); renderList(); applyHighlight();
+  if (!(opts && opts.keepCamera)) focusGroup(g);
+  try { history.replaceState(null, '', '#' + (g.kind === 'dev' ? 'dev=' : 'kit=') + encodeURIComponent(g.key)); } catch (e) { /* ignore */ }
+}
+function closeGroup() {
+  state.group = null; runs.length = 0; $('card').hidden = true; resize(); renderList(); applyHighlight();
+  try { history.replaceState(null, '', '#'); } catch (e) { /* ignore */ }
+}
+function focusGroup(g) {
+  const b = new THREE.Box3();
+  for (const id of g.ids) for (const e of cableMeshes.get(id)) if (!e.leg.customer) e.leg.pts.forEach(p => b.expandByPoint(v3(p)));
+  if (g.part) { const p = g.part; b.expandByPoint(v3([p.x0, p.y0, p.z0 != null ? p.z0 : -300])); b.expandByPoint(v3([p.x1, p.y1, p.z1 != null ? p.z1 : 0])); }
+  if (b.isEmpty()) return;
+  const c = b.getCenter(new THREE.Vector3()), size = Math.max(b.getSize(new THREE.Vector3()).length(), 0.6);
+  const front = g.ids.filter(id => (state.cables.find(x => x.id === id) || {}).front).length > g.ids.length / 2 || (g.part && g.part.kind === 'module');
+  const dir = new THREE.Vector3(front ? 0.25 : -0.35, 0.35, front ? 1 : -1).normalize();
+  flyTo(c.clone().add(dir.multiplyScalar(size * 1.05 + 0.5)), c);
+}
+/* lights running along every cable of the group at once (outward from the device in the device view) */
+const runs = [];
+const runMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const runGeo = new THREE.SphereGeometry(0.009, 12, 10);
+const runPool = [];
+function buildRuns() {
+  runs.length = 0;
+  runPool.forEach(m => { m.visible = false; });
+  if (!state.group) return;
+  state.group.ids.forEach((id, i) => {
+    let curves = cableMeshes.get(id).filter(e => !e.leg.customer).map(e => e.curve);
+    if (!curves.length) return;
+    const rev = state.group.ends.get(id) === 'to';
+    const lens = curves.map(c => c.getLength());
+    if (!runPool[i]) { runPool[i] = new THREE.Mesh(runGeo, runMat); scene.add(runPool[i]); }
+    runs.push({ mesh: runPool[i], curves, lens, total: lens.reduce((a, b) => a + b, 0), rev, t: 0 });
+  });
+}
+function stepRuns(dt) {
+  for (const r of runs) {
+    r.t = (r.t + dt * SPEEDS[speed] * 1.6) % (r.total + 0.25);   /* a short rest at the end */
+    let d = Math.min(r.t, r.total); if (r.rev) d = r.total - d;
+    let k = 0; while (k < r.curves.length - 1 && d > r.lens[k]) { d -= r.lens[k]; k++; }
+    r.mesh.position.copy(r.curves[k].getPointAt(Math.max(0, Math.min(1, d / Math.max(r.lens[k], 1e-6)))));
+    r.mesh.visible = true;
+  }
+}
+function groupRows(g) {
+  return g.ids.map(id => { const c = state.cables.find(x => x.id === id), h = harnessOf(id); return { c, h, end: g.ends.get(id) }; })
+    .sort((a, b) => (a.h.harness ? 0 : 1) - (b.h.harness ? 0 : 1) || a.h.harness.localeCompare(b.h.harness) || a.c.cat.localeCompare(b.c.cat) || a.c.title.localeCompare(b.c.title));
+}
+function renderGroupCard() {
+  const g = state.group, card = $('card'); if (!g) return;
+  const wasHidden = card.hidden; card.hidden = false;
+  const rows = groupRows(g), total = rows.reduce((n, r) => n + r.h.length, 0), numbered = rows.filter(r => r.h.harness).length;
+  let head;
+  if (g.kind === 'dev') {
+    const cats = [...new Set(rows.map(r => r.c.cat))].map(k => `<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${GUIDE_CATS[k].color};margin-right:4px"></i>${esc(GUIDE_CATS[k].label)} <b>${rows.filter(r => r.c.cat === k).length}</b></span>`).join('');
+    head = `<span class="badge" style="color:#ffd166">Device</span><h2>${esc(g.key)} · ${rows.length} harness${rows.length === 1 ? '' : 'es'}</h2>
+      <div class="sub">${esc(KINDS[g.part.kind] || g.part.kind)} · ${numbered} numbered · ${(total / 1000).toFixed(1)} m in total (route estimate)</div><div class="gsum">${cats}</div>`;
+  } else {
+    const k = g.kit, cat = GUIDE_CATS[k.cat];
+    const nums = k.numbers.length ? 'Harness numbers: ' + k.numbers.slice(0, 8).join(', ') + (k.numbers.length > 8 ? ' … (' + k.numbers.length + ' different)' : '') : 'No harness number on the drawing: match them by length.';
+    head = `<span class="badge" style="color:${cat.color}">Harness kit · ${esc(cat.label)}</span><h2>${esc(k.name)} <span class="qty">× ${k.qty}</span></h2>
+      <div class="sub">${esc(k.harness ? k.part : nums)}${!k.harness && /^T\d/.test(k.code) ? ' · T-code = same type and length in this guide' : ''}</div>
+      <div class="gsum"><span>Each <b>${k.length === k.lengthMax ? k.length.toLocaleString('en-US') : k.length.toLocaleString('en-US') + '–' + k.lengthMax.toLocaleString('en-US')} mm</b></span><span>Total <b>${(total / 1000).toFixed(1)} m</b></span>${k.assumed ? '<span>* number assumed: confirm with AYK</span>' : ''}</div>`;
+  }
+  const other = r => r.end ? (r.end === 'from' ? r.c.to : r.c.from) : null;
+  const body = rows.map(r => {
+    const here = r.end ? r.c[r.end] : null;
+    const what = g.kind === 'dev' ? `${esc(portLabel(g.key, here.port))} → ${esc(endName(other(r)))}` : `${esc(endName(r.c.from))} → ${esc(endName(r.c.to))}`;
+    return `<tr data-id="${esc(r.c.id)}"><td class="h">${esc(r.h.harness || (g.kind === 'kit' && /^T\d/.test(g.key) ? g.key : '–'))}${r.h.assumed ? '*' : ''}</td><td><i style="background:${GUIDE_CATS[r.c.cat].color}"></i>${what}<small>${esc(r.c.part)}</small></td><td class="n">${r.h.length.toLocaleString('en-US')}</td></tr>`;
+  }).join('');
+  card.innerHTML = head + `<div class="player"><button class="btn${state.showTags ? ' on' : ''}" id="tagBtn" aria-pressed="${state.showTags}">Numbers on model</button>
+      <button class="btn" id="gCsv">Download CSV</button><span class="grow"></span>
+      <button class="btn mob" id="minBtn" aria-label="Show more or less">${card.classList.contains('min') ? '▴' : '▾'}</button><button class="btn" id="close" aria-label="Close">✕</button></div>
+    <table class="gtable"><thead><tr><th>Harness</th><th>${g.kind === 'dev' ? 'Port here → other end' : 'From → To'}</th><th style="text-align:right">mm</th></tr></thead><tbody>${body}</tbody></table>
+    <p style="color:var(--muted);font-size:11.5px;margin:4px 0 0">Click a row for its step-by-step route. Lengths: route in this guide, no bend allowance.</p>`;
+  card.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => selectCable(tr.dataset.id, { back: g }));
+  $('tagBtn').onclick = () => { state.showTags = !state.showTags; try { localStorage.setItem('wirelens.tags', state.showTags ? '1' : '0'); } catch (e) { /* ignore */ } renderGroupCard(); applyHighlight(); };
+  $('gCsv').onclick = () => downloadCsv(rows.map(r => r.h), '_' + g.key.replace(/[^\w.-]+/g, '_'));
+  $('close').onclick = closeGroup;
+  $('minBtn').onclick = () => { card.classList.toggle('min'); $('minBtn').textContent = card.classList.contains('min') ? '▴' : '▾'; resize(); };
+  if (wasHidden) resize();
+}
+/* Kit tab: harness types with quantities */
+function renderKit() {
+  const q = state.query.trim().toLowerCase(), byType = state.kitBy === 'type';
+  const kits = kitList().filter(k => !q || (k.name + ' ' + k.numbers.join(' ') + ' ' + k.part + ' ' + (GUIDE_CATS[k.cat] || {}).label).toLowerCase().includes(q));
+  const pcs = kits.reduce((n, k) => n + k.qty, 0);
+  const seg = (attr, cur, opts) => `<span class="scope" role="group">${opts.map(([v, t]) => `<button class="btn${cur === v ? ' on' : ''}" data-${attr}="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</span>`;
+  const nums = k => k.numbers.length ? (k.numbers.length <= 2 ? k.numbers.join(', ') : k.numbers[0] + ', ' + k.numbers[1] + ' … ' + k.numbers.length + ' numbers') : 'no harness numbers on the drawing';
+  $('list').innerHTML = `<div class="hbar">${seg('scope', state.kitScope, [['front', 'Front'], ['rear', 'Rear'], ['all', 'All']])}${seg('by', state.kitBy, [['type', 'By type'], ['number', 'By number']])}</div>
+    <div class="hbar"><span>${kits.length} ${byType ? 'types' : 'harnesses'} · ${pcs} pcs</span><button class="btn" id="kitCsv">Pick list CSV</button></div>
+    <div class="hnote">${byType ? 'Cables grouped by what they connect, whatever their number.' : 'One row per harness number' + (kits.some(k => !k.harness) ? ' (T-codes: same type and length, no number on the drawing)' : '') + '.'} The model shows one example of each with its quantity; click a row to light up every place it goes.</div>
+    <table class="htable"><thead><tr><th>${byType ? 'Type · harness numbers' : 'Harness · cable'}</th><th style="text-align:right">Qty</th><th style="text-align:right">mm</th></tr></thead><tbody>` +
+    (kits.length ? kits.map(k => `<tr data-k="${esc(k.code)}"${state.group && state.group.kind === 'kit' && state.group.key === k.code ? ' class="sel"' : ''}><td><b><i style="background:${GUIDE_CATS[k.cat].color}"></i>${esc(byType ? k.name : k.code)}${k.assumed ? '*' : ''}</b><small style="display:block;color:var(--muted);margin-left:14px">${esc(byType ? nums(k) : k.part)}</small></td><td class="n"><span class="qty">${k.qty}</span></td><td class="n">${k.length === k.lengthMax ? k.length : k.length + '–' + k.lengthMax}</td></tr>`).join('')
+      : '<tr><td colspan="3" style="color:var(--muted)">No cable in this view.</td></tr>') + '</tbody></table>';
+  $('list').querySelectorAll('tbody tr[data-k]').forEach(r => r.onclick = () => openGroup(kitGroup(kits.find(k => k.code === r.dataset.k))));
+  const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
+  $('list').querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { state.kitScope = b.dataset.scope; keep('wirelens.kitScope', state.kitScope); renderKit(); applyHighlight(); });
+  $('list').querySelectorAll('[data-by]').forEach(b => b.onclick = () => { state.kitBy = b.dataset.by; keep('wirelens.kitBy', state.kitBy); renderKit(); applyHighlight(); });
+  $('kitCsv').onclick = () => downloadKitCsv(kits);
+}
+function downloadKitCsv(kits) {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const lines = [['Rack', state.kitBy === 'type' ? 'Type' : 'Harness / type code', 'Harness numbers', 'Category', 'Front/Rear', 'Qty', 'Length (mm)', 'Cable ids'].map(q).join(',')]
+    .concat(kits.map(k => [state.rack.name, k.name, k.numbers.join(' ') + (k.assumed ? ' (some assumed: confirm)' : ''), (GUIDE_CATS[k.cat] || {}).label || k.cat,
+      k.front ? 'Front' : 'Rear', k.qty, k.length === k.lengthMax ? k.length : k.length + '-' + k.lengthMax, k.ids.join(' ')].map(q).join(',')));
+  saveCsv(lines, '_kit_' + state.kitBy + '_' + state.kitScope);
+}
+
 /* picking */
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 let downAt = null;
@@ -598,9 +791,13 @@ function pick(ev) {
     const u = h.object.userData;
     if (u.type !== 'cable') return h.object.visible;
     const c = state.cables.find(x => x.id === u.id);
-    return shown(c) && (!state.sel || state.sel.id === c.id || cableMeshes.get(c.id)[0].mat.opacity > 0.2);
+    return (shown(c) || cableMeshes.get(c.id)[0].grp.visible) && cableMeshes.get(c.id)[0].mat.opacity > 0.2;
   });
-  return hits.length ? hits[0].object.userData : null;
+  if (!hits.length) return null;
+  /* a cable or port on (or just behind) a device's face wins over the device itself */
+  let best = hits[0];
+  if (best.object.userData.type === 'part') { const alt = hits.find(h => h.object.userData.type !== 'part' && h.distance < best.distance + 0.06); if (alt) best = alt; }
+  return best.object.userData;
 }
 renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
@@ -609,6 +806,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!u) return;
   if (u.type === 'cable') { if (!state.sel || state.sel.id !== u.id) selectCable(u.id, { keepCamera: true }); else { play(false); setStep(u.leg); } }
   else if (u.type === 'port') renderPortCard(u);
+  else if (u.type === 'part') { const g = deviceGroup(u.part.id); if (g && g.ids.length) openGroup(g); }
 });
 renderer.domElement.addEventListener('pointermove', e => {
   const tip = $('tip');
@@ -620,15 +818,18 @@ renderer.domElement.addEventListener('pointermove', e => {
   if (u.type === 'port') text = `<b>${esc(u.dev)} · ${esc(u.label)}</b><br><span style="color:var(--muted)">${esc((GUIDE_CONNECTORS[u.conn] || {}).name || u.conn)}</span>`;
   else if (u.type === 'cable') { const c = state.cables.find(x => x.id === u.id); text = `<b>${esc(c.title)}</b><br><span style="color:var(--muted)">${esc(c.part)}</span>`; }
   else if (u.type === 'panel') text = `<b>${esc(u.label)}</b><br><span style="color:var(--muted)">Inline connectors snap into holders here</span>`;
+  else if (u.type === 'part') { const n = guideDeviceCables(state.cables, u.part.id).length;
+    text = `<b>${esc(u.part.id)}</b><br><span style="color:var(--muted)">${n ? n + ' harness' + (n === 1 ? '' : 'es') + ' · click to show them all' : 'No cable in this guide'}</span>`; }
   tip.innerHTML = text; tip.style.display = 'block';
   tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 290) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px';
-  renderer.domElement.style.cursor = u.type === 'panel' ? '' : 'pointer';
+  renderer.domElement.style.cursor = u.type === 'panel' || (u.type === 'part' && !guideDeviceCables(state.cables, u.part.id).length) ? '' : 'pointer';
 });
 
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('search').oninput = e => { state.query = e.target.value; renderList(); };
 $('aboutBtn').onclick = () => { const a = $('about'); a.hidden = !a.hidden; $('aboutBtn').setAttribute('aria-expanded', String(!a.hidden)); };
 addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.group && e.target.tagName !== 'INPUT') { closeGroup(); return; }
   if (!state.sel || e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') { play(false); setStep(state.step + 1); }
   if (e.key === 'ArrowLeft') { play(false); setStep(state.step - 1); }
@@ -664,6 +865,7 @@ function loop() {
       e.mat.emissiveIntensity = 0.55 + 0.45 * Math.sin(performance.now() / 180);
     }
   } else spark.visible = false;
+  if (state.group && !reduceMotion) stepRuns(dt);
   renderer.render(scene, camera); labels.render(scene, camera);
 }
 
@@ -713,6 +915,14 @@ let TECHNOTES = GUIDE_TECHNOTES;
   loop();
   const fromHash = () => {
     const id = decodeURIComponent(location.hash.slice(1));
+    const m = /^(dev|kit)=(.+)$/.exec(id);
+    if (m) {
+      if (state.group && state.group.key === m[2]) return;
+      if (m[1] === 'dev') return openGroup(deviceGroup(m[2]));
+      const hr = guideHarnesses(state.rack, state.cables);
+      const k = ['type', 'number'].map(by => guideKits(hr, { scope: 'all', by }).find(x => x.code === m[2])).find(Boolean);
+      return k && openGroup(kitGroup(k));
+    }
     if (id && state.cables.some(c => c.id === id) && (!state.sel || state.sel.id !== id)) selectCable(id, { noplay: true });
   };
   fromHash();

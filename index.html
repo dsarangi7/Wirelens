@@ -349,6 +349,24 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
 #view canvas { display: block; }
 .lbl { font-size: 11px; font-weight: 700; color: #fff; background: rgba(8,13,29,.78); border: 1px solid rgba(0,168,255,.55); padding: 1px 6px; border-radius: 5px; pointer-events: none; white-space: nowrap; }
 .lbl.panel { border-color: #a855f7; }
+.lbl.kit { border-color: #ffd166; background: rgba(8,13,29,.88); font-size: 11.5px; padding: 1px 7px; }
+.lbl.kit b { color: #ffd166; font-weight: 800; margin-left: 4px; }
+/* group card (device view / harness kit) and the Kit tab */
+.gtable { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0 4px; }
+.gtable th { text-align: left; color: var(--muted); font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; padding: 4px; border-bottom: 1px solid var(--line); }
+.gtable td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.gtable td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gtable td.h { white-space: nowrap; font-weight: 700; }
+.gtable tbody tr { cursor: pointer; } .gtable tbody tr:hover { background: rgba(0,140,255,.12); }
+.gtable i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.gtable small { display: block; color: var(--muted); font-size: 11.5px; }
+.qty { display: inline-block; min-width: 34px; text-align: center; font-weight: 800; color: #0b1220; background: #ffd166; border-radius: 999px; padding: 0 7px; }
+.gsum { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.gsum b { color: var(--text); }
+.scope { display: inline-flex; gap: 2px; } .scope .btn { padding: 3px 8px; font-size: 11.5px; }
+.item.devhit { border-color: rgba(255,209,102,.5); background: rgba(255,209,102,.08); }
+.item.devhit i { background: #ffd166 !important; border-radius: 50%; }
+.backbtn { margin: -2px 0 8px; font-size: 12px; padding: 4px 9px; }
 .tip { position: absolute; pointer-events: none; background: #0b1220; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12px; display: none; max-width: 280px; }
 .card { position: absolute; right: 14px; bottom: 14px; width: min(430px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow: auto; background: rgba(17,27,49,.96); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
 .card[hidden] { display: none; }
@@ -545,7 +563,8 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
           <span class="no">6</span><h3>Click in the model</h3>
           <p>Point at a cable or a port to see its name.</p>
           <ul><li><b>Click a cable</b> to open its route. Click another part of the same cable to jump to that step.</li>
-            <li><b>Click a port</b> to see its connector and which cable plugs into it.</li></ul>
+            <li><b>Click a port</b> to see its connector and which cable plugs into it.</li>
+            <li><b>Click a device</b> (SSC, MSM, ACDP, junction box, module) to light up <b>all its harnesses at once</b>, each with its number on the model, and a list of where each one goes. Typing a device name in the search box does the same.</li></ul>
         </article>
         <article class="tstep" data-hl="front cad">
           <span class="no">7</span><h3>Front cables and the CAD model</h3>
@@ -558,18 +577,24 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
           <p>An <b>*</b> means the number is assumed from a labelled cable of the same kind. Please confirm those with AYK.</p>
           <p><span class="ui">Download CSV</span> saves the list for Excel. Click a row to show that cable in the model.</p>
         </article>
+        <article class="tstep" data-hl="tabs htab" data-mode="harness">
+          <span class="no">9</span><h3>Kit: pick and fit by type</h3>
+          <p>The <span class="ui">Kit</span> tab groups the harnesses <b>by type</b> (for example module ↔ module DC) with the <b>quantity</b> to pick, the harness numbers and the lengths. <span class="ui">By number</span> gives the pick list per harness number.</p>
+          <p>The model shows <b>one example of each type</b> with its quantity. Click a type to light up <b>every place it goes</b>, each tagged with its number (or its length when the drawing has no number), and fit them all in one go.</p>
+          <p class="hint"><span class="ui">Pick list CSV</span> saves the list for Excel. <span class="ui">Front</span> / <span class="ui">Rear</span> / <span class="ui">All</span> choose which cables.</p>
+        </article>
         <article class="tstep" data-hl="about" data-mode="about">
-          <span class="no">9</span><h3>About this model</h3>
+          <span class="no">10</span><h3>About this model</h3>
           <p><span class="ui">About this model</span> says what the rack was built from and how many devices and cables it has.</p>
           <p>It also lists the <b>draft assumptions</b>. Read them before you rely on a detail.</p>
         </article>
         <article class="tstep" data-hl="url" data-mode="card" data-addr="share">
-          <span class="no">10</span><h3>Share a cable</h3>
+          <span class="no">11</span><h3>Share a cable</h3>
           <p>When a cable is open, the address in the browser ends with that cable's name (after the <b>#</b>).</p>
           <p>Copy the address and send it to a colleague. The link opens the same rack with the same cable selected.</p>
         </article>
         <article class="tstep" data-screen="phone" data-hl="plist psheet" data-mode="phone">
-          <span class="no">11</span><h3>On a phone or tablet</h3>
+          <span class="no">12</span><h3>On a phone or tablet</h3>
           <ul><li><span class="ui">☰ Cables</span> opens the cable list. It closes again when you pick a cable.</li>
             <li>The route card sits at the bottom. <span class="ui">▾</span> shrinks it so you can see more of the rack.</li>
             <li>The buttons at the top scroll sideways.</li></ul>
@@ -604,7 +629,7 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
     <div class="side-head"><span><a class="rail-home" href="./">← All racks</a> &nbsp; <a class="rail-home" href="./#tutorial">How to use</a></span><button class="btn" id="sideClose" aria-label="Close the list">✕</button></div>
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize the cable list" tabindex="0"></div>
     <div class="side-top">
-      <div class="tabs" role="tablist" aria-label="Side panel"><button class="tab on" data-tab="cables" role="tab" aria-selected="true">Cables</button><button class="tab" data-tab="harness" role="tab" aria-selected="false">Harnesses</button></div>
+      <div class="tabs" role="tablist" aria-label="Side panel"><button class="tab on" data-tab="cables" role="tab" aria-selected="true">Cables</button><button class="tab" data-tab="harness" role="tab" aria-selected="false">Harnesses</button><button class="tab" data-tab="kit" role="tab" aria-selected="false" title="Harness types with quantities, for picking and fitting">Kit</button></div>
       <input class="search" id="search" type="search" placeholder="Find a cable or port (e.g. SSC3, EMS)" aria-label="Find a cable or port">
       <div class="chips" id="chips"></div>
     </div>
@@ -616,13 +641,13 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
     <div class="tip" id="tip"></div>
     <button class="btn about" id="aboutBtn" aria-expanded="false">About this model</button>
     <div class="about-box" id="about" hidden></div>
-    <div class="legend" id="legend"><b>Pick a cable</b> in the list, or click a port or cable in the model. Drag to rotate, scroll to zoom, right-drag to pan.</div>
+    <div class="legend" id="legend"><b>Pick a cable</b> in the list, or click a cable, port or <b>device</b> in the model (a device shows all its harnesses). <b>Kit</b> tab: harness types and quantities. Drag to rotate, scroll to zoom, right-drag to pan.</div>
     <section class="card" id="card" hidden aria-live="polite"></section>
   </main>
 </div>
-<script src="js/racks.js?v=6"></script>
-<script src="js/guide-data.js?v=6"></script>
-<script type="module" src="js/guide3d.js?v=6"></script>
-<script src="js/admin.js?v=6"></script>
+<script src="js/racks.js?v=8"></script>
+<script src="js/guide-data.js?v=8"></script>
+<script type="module" src="js/guide3d.js?v=8"></script>
+<script src="js/admin.js?v=8"></script>
 </body>
 </html>

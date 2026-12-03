@@ -13,7 +13,7 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 ## Run and test
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
-node tests/guide.test.js                           # must stay green (66+ checks)
+node tests/guide.test.js                           # must stay green (73+ checks)
 node tests/admin.test.js                           # admin service (users file editor), 11 checks
 ```
 Confidential project racks also have their own tests (see the project's AGENTS.md); run them before you finish.
@@ -75,6 +75,17 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
 - Home colours are neutral graphite (`body.home` overrides the CSS variables); the rack viewer keeps its blue theme.
 - If you edit the inline CSS, check the braces balance: one stray `}` once dropped the `aside { min-height: 0 }` rule, so long
   harness lists stretched the page to 4500 px and broke the 3D view and the mouse.
+
+## Device view and harness kit (service team request, Dec 2026)
+- **Device view**: click a device in the 3D model (invisible click boxes from the measured part boxes; a cable or port on its
+  face wins), or type its name in the Cables search ("All harnesses on SSC3"), or link `#dev=SSC3`. All its cables light up
+  together with a floating harness tag each and a light running outward along each one; the card lists port → other end,
+  number and length; a row opens that cable's route with a "← back" button. Engine: `guideDeviceCables(cables, dev)`.
+- **Kit tab**: `guideKits(guideHarnesses(...), {by, scope})`. `by: 'type'` (default) groups by what the cable connects
+  (category + kinds of device at both ends, e.g. "Module ↔ module · DC"); `by: 'number'` by harness number (unnumbered:
+  same type and length within 60 mm, coded T1, T2 ...). The model shows one example per group (spread apart) tagged
+  "name ×qty"; a row lights up every place (`#kit=<code>`), tagged with the number or, without one, the length.
+  Why type by default: on real projects each front harness often has its own number, so "by number" gives ×1 everywhere.
 
 ## Logins and the admin panel
 - The production site is behind nginx `auth_basic`; the users file (`email:$apr1$...`) lives in the nginx `conf` folder,
