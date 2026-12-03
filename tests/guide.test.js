@@ -133,11 +133,11 @@ ok('R1: every SSC has the 7 measured rear sockets in TN0160 order (rear view, le
   const ids = ['PowerP', 'PowerB', 'CommP', 'CommB', 'ExtHVIL', 'CoolingFan', 'Estop'];
   return ids.every(id => s.ports[id] && s.ports[id][2] < s.z0) && ids.every((id, i) => i === 0 || s.ports[id][0] < s.ports[ids[i - 1]][0]);
 }));
-ok('R1: front DC plugs C/D on every SSC and junction box', r1.parts.filter(p => p.kind === 'ssc' || p.kind === 'jb').every(p => Object.values(p.labels).filter(l => /plug [CD]/.test(l)).length >= 2));
+ok('R1: front DC sockets: SSC String+, Bus+, Bus-, String- from the left; junction box Bus+ / Bus-', r1.parts.filter(p => p.kind === 'ssc').every(p => ['S+', 'B+', 'B-', 'S-'].map(k => p.labels[k]).join() === 'String+,Bus+,Bus-,String-' && ['S+', 'B+', 'B-', 'S-'].every((k, i, a) => !i || p.ports[k][0] > p.ports[a[i - 1]][0])) && r1.parts.filter(p => p.kind === 'jb').every(p => Object.values(p.labels).filter(l => /^Bus[+-]$/.test(l)).length >= 2));
 const c1 = D.guideCables(r1), L1 = D.guideLanes(c1);
 const by1 = {}; c1.forEach(c => { by1[c.cat] = (by1[c.cat] || 0) + 1; });
 ok('R1: same 66 cables as the technotes give', c1.length === 66 && by1.dc === 18 && by1.ext === 10, JSON.stringify(by1));
-ok('R1: DC plug letters match at both ends (TN0162)', c1.filter(c => c.cat === 'dc').every(c => D.guidePart(r1, c.from.dev).labels[c.from.port] === D.guidePart(r1, c.to.dev).labels[c.to.port]));
+ok('R1: junction box Bus+ / Bus- go to the SSC Bus+ / Bus- (labels match at both ends)', c1.filter(c => c.cat === 'dc').every(c => D.guidePart(r1, c.from.dev).labels[c.from.port] === D.guidePart(r1, c.to.dev).labels[c.to.port]));
 const R1 = new Map(c1.map(c => [c.id, D.guideRoute(r1, c, L1.get(c.id))]));
 ok('R1: every route is continuous and ends at its port', c1.every(c => {
   const r = R1.get(c.id); if (!r.every((l, i) => i === 0 || Math.hypot(...l.pts[0].map((v, k) => v - r[i - 1].pts[r[i - 1].pts.length - 1][k])) < 1)) return false;

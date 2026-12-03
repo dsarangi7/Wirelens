@@ -19,6 +19,8 @@ const inX = (b, p, m) => cx(b) >= p.x0 - (m || 0) && cx(b) <= p.x1 + (m || 0);
 /* SSC rear connectors, seen from the REAR left to right (= front x descending),
    in the order of the TN0160 rear-panel figure. */
 const SSC_REAR = ['PowerP', 'PowerB', 'CommP', 'CommB', 'ExtHVIL', 'CoolingFan', 'Estop'];
+/* SSC front DC sockets left to right: [id, printed label, CAD keying letter] */
+const GUIDE_SSC_DC = [['S+', 'String+', 'C'], ['B+', 'Bus+', 'A'], ['B-', 'Bus-', 'B'], ['S-', 'String-', 'D']];
 
 module.exports = function buildFromStep(src, name, C, ROOT) {
   if (!src || !fs.existsSync(src) || !name) { console.error('usage: node tools/make-guide-rack.js --step <parts.json> <name>'); process.exit(1); }
@@ -69,16 +71,19 @@ module.exports = function buildFromStep(src, name, C, ROOT) {
     if (!(rj[2] && rj[3] && rj.filter(Boolean).length === 2) || !/^P0598/.test(l[5].name)) warn.push(s.id + ': rear connector types differ from TN0160');
     s.ports = {}; s.measured = SSC_REAR.slice();
     l.forEach((b, i) => { s.ports[SSC_REAR[i]] = [r1(cx(b.box)), r1(cy(b.box)), r1(s.z0 - 20)]; });
-    /* front DC plugs, by letter (part names Power_Conncector_360_A..D) */
-    const dc = all(/Power_Conncector_360_[ABCD]/).filter(b => inX(b.box, s) && cy(b.box) > s.y0 && cy(b.box) < s.y0 + 80 && b.box[5] > 0);
-    const letter = b => b.name.match(/360_([ABCD])/)[1];
+    /* front DC plugs, by POSITION: left to right String+, Bus+, Bus-, String- (printed on the SSC front; the CAD
+       keying letters are C, A, B, D). The bus cables go to the junction box: Bus+ cable = plugs A (SSC) and C (JB),
+       Bus- cable = plugs B and D. */
+    const dc = all(/Power_Conncector_360_[ABCD]/).filter(b => inX(b.box, s) && cy(b.box) > s.y0 && cy(b.box) < s.y0 + 80 && b.box[5] > 0)
+      .sort((a, b) => cx(a.box) - cx(b.box));
     s.labels = {};
-    for (const b of dc) {
-      const L = letter(b), id = L === 'C' ? 'B+' : L === 'D' ? 'B-' : L;
+    if (dc.length !== 4) warn.push(s.id + ': ' + dc.length + ' front DC plugs');
+    else dc.forEach((b, i) => {
+      const id = GUIDE_SSC_DC[i][0];
       s.ports[id] = [r1(cx(b.box)), r1(cy(b.box)), r1(b.box[5])];
-      s.labels[id] = 'plug ' + L;
-    }
-    if (!s.ports['B+'] || !s.ports['B-']) warn.push(s.id + ': front plugs C/D not found');
+      s.labels[id] = GUIDE_SSC_DC[i][1];
+      if (b.name.match(/360_([ABCD])/)[1] !== GUIDE_SSC_DC[i][2]) warn.push(s.id + ' ' + id + ': CAD plug letter ' + b.name.match(/360_([ABCD])/)[1] + ', expected ' + GUIDE_SSC_DC[i][2]);
+    });
   }
   for (const j of comps.filter(c => c.kind === 'jb')) {
     const dc = all(/^P40(18902|19002)/).filter(b => inX(b.box, j)).sort((a, b) => cx(a.box) - cx(b.box));
@@ -87,7 +92,7 @@ module.exports = function buildFromStep(src, name, C, ROOT) {
     ['P1+', 'P1-', 'P2+', 'P2-'].forEach((id, i) => {
       const b = dc[i], L = /18902/.test(b.name) ? 'C' : 'D';
       j.ports[id] = [r1(cx(b.box)), r1(cy(b.box)), r1(b.box[5])];
-      j.labels[id] = 'plug ' + L;
+      j.labels[id] = id.endsWith('+') ? 'Bus+' : 'Bus-';
       if (L !== (id.endsWith('+') ? 'C' : 'D')) warn.push(j.id + ' ' + id + ' is plug ' + L);
     });
   }
@@ -130,7 +135,7 @@ module.exports = function buildFromStep(src, name, C, ROOT) {
       'Geometry measured from the SolidWorks 3D model (STEP export of ' + J.source.replace(/\.(step|stp)$/i, '') + '): devices, rear faces, connectors, posts, trays, panel and holders.',
       'SSC rear connectors are the measured sockets, named in the TN0160 panel order (seen from the rear: Power P, Power B, Comm P, Comm B, Ext HVIL, Cooling Fan, E-stop).',
       'MSM and ACDP rear ports follow the technote panel figures (the CAD connectors there are not named).',
-      'Front DC: SSC plug C / D go to the junction-box plug C / D (TN0162: same letter and colour).',
+      'Front DC: SSC Bus+ / Bus- go to the junction-box Bus+ / Bus- (TN0162: the Bus+ cable has plugs A and C, the Bus- cable B and D; each plug goes into the socket of its own letter and colour). String+ / String- take the string ends.',
       'The panel has ' + holders.length + ' connector holders; customer connections beyond that are drawn on extra positions further along the panel.',
       'Two MSMs are in this rack: MSM1 is wired as in TN0163; the role of MSM2 is not in the customer technotes.',
       'ACDP feeds: each ACDP feeds its three closest SSCs (ACDP1 first). Junction boxes: two SSCs each, closest first.',

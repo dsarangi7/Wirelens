@@ -31,13 +31,15 @@ Port labels in the UI, cable titles, cards and tooltips must be the names **prin
 - **MSM** (TN0163 rear panel): `Cloud` `EMS` `PCS` `Spare` `SSC 1P`…`SSC 9B` `Estop1`…`Estop9` `DryContact` `Ex.FanFB` `RemotE` `PowerP` `PowerB` `Valve1` `Valve2`
 - Note: the technote body text says "RemoteE", "Power Primary" and "Comm P.", but the panel prints `RemotE`, `PowerP` and `CommP`. The printed panel wins.
 - `tests/guide.test.js` checks every label against these lists. A new rack or device with other printed names needs the figure, and the list updated.
-- Front DC: TN0162 names the plugs "Power Plug A/B/C/D". The DC port ids `B+`/`B-`/`P1+`… are ours. Show the plug letter as printed on the socket.
+- Front DC (owner, Dec 2026; electrical connection diagram): the SSC front reads, left to right, `S` `N` (RJ45 comm), then
+  `String+` `Bus+` `Bus-` `String-` (port ids `S+` `B+` `B-` `S-`). The junction box has `Bus+` and `Bus-`. The CAD's keying
+  letters on those SSC sockets (C, A, B, D) are NOT the cable plug names: never map by "same letter".
 
 ## Cable rules (`guideCables`, 66 cables for 9 SSC / 3 ACDP / 1 MSM / 5 JB)
 - **AC P/B:** ACDP `SSCnP/B` → SSC PowerP/B. Each ACDP feeds 3 SSCs (exact least-distance branch-and-bound, cap 3). ACDP1 `MSMP/B` → MSM.
 - **Comm:** MSM `SSCnP` → SSCn CommP (RJ45). MSM `SSCnB` is not wired. SSC CommB is shown unwired with a "confirm" note (TN0160 and TN0163 conflict).
 - **E-stop:** MSM `Estopn` → SSCn Estop (LP16-4).
-- **DC (front, TN0162):** SSC → junction box (cap 2 SSCs per JB, P1/P2). Plug letter and colour must match: SSC plug C ↔ JB plug C, D ↔ D. Lock out inverter power first.
+- **DC (front, TN0162):** SSC → junction box (cap 2 SSCs per JB, P1/P2). Junction box Bus+ → SSC Bus+ (inner left), Bus- → SSC Bus- (inner right); String+ / String- (outer sockets) take the string's ends (top module upper / M1 lower). Map SSC sockets by position, left to right. Lock out inverter power first.
 - **Customer, via the Signal Inter-Connection Panel:**
   - Each ACDP AC PowerIn P/B: 2 mm pad, LP16-3.
   - MSM Cloud / EMS / PCS: 5 mm pad, RJ45.
@@ -57,7 +59,7 @@ Port labels in the UI, cable titles, cards and tooltips must be the names **prin
 ## Rack data (`assets/guide/<id>.json`)
 - Common fields: `{name, source, width, height, columns, parts:[{id,kind,x0,y0,x1,y1}], lines, circles}`.
 - 3D racks add:
-  - per part: `z0, z1, slotTop, ports{id:[x,y,z]}, labels{id:'plug C'}`
+  - per part: `z0, z1, slotTop, ports{id:[x,y,z]}, labels{id:'Bus+'}`
   - `geom` overriding `GUIDE_GEOM` (via `guideGeom(rack)`): postX0, postPitch, zClamp, zBracket, rails, bottomY, panelSide ±1, panelX, panelRiserX, slotRouting
   - `panels`, `holders` (used in order: power first, then comm; overflow → `extra:true`, orange ring, "confirm" note)
   - `trunk`

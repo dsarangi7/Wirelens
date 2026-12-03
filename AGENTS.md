@@ -120,7 +120,10 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
   already be in the guide frame (no `--axes`); `--axes` keys mean "new axis i = old axis list[i]".
 - PDF colours vary between drawings (one project's Cat6 green is (0.07, 0.40, 0.20), below the old g > 0.5 cut-off): list the
   colour/width pairs inside the rack area first. Drawn cables may hide a stretch behind a part or leave small gaps; join
-  collinear ends only when both pieces head towards each other, and enforce TN0162 plug letters rather than drawn positions.
+  collinear ends only when both pieces head towards each other.
+- SSC front DC sockets are mapped by POSITION, left to right `String+` `Bus+` `Bus-` `String-`; the junction box Bus+ / Bus- go to
+  the SSC Bus+ / Bus- (inner pair). An earlier "TN0162 same plug letter" reading (SSC C/D ↔ JB C/D) put the junction-box cables
+  on the String sockets and was wrong (owner, 3 Dec 2026).
 - Drawings without harness numbers: a project on the same hardware may borrow numbers from another project's racks for the
   same harness type (category + device kinds + sockets at both ends) and a route length within 100 mm, flagged `pnAssumed`
   (shown with *; "Number source" fact). Say so to the owner and ask for the real harness list.

@@ -14,7 +14,7 @@ picker fed by `assets/guide/racks.json`), or
 
 | Rack | Source | What is measured |
 |---|---|---|
-| `s10195-r1` (default) | SolidWorks STEP of `A2045601 S10195 Rack_Subassembly_1` | everything in 3D: devices and their rear faces, the SSC rear sockets, the front DC plugs (letters A–D), posts, rear trays, the Signal Inter-Connection Panel with its 8 holders, the cable trunk |
+| `s10195-r1` (default) | SolidWorks STEP of `A2045601 S10195 Rack_Subassembly_1` | everything in 3D: devices and their rear faces, the SSC rear sockets, the front DC sockets (String+, Bus+, Bus-, String-), posts, rear trays, the Signal Inter-Connection Panel with its 8 holders, the cable trunk |
 | `s10195` | front-view DXF of `A2045701 S10195 Rack_Subassembly_2` | front view only; the rear is generated from the technote rules |
 
 The two are different racks of S10195 (different device layouts), not two
@@ -97,10 +97,10 @@ Each route is a list of legs; each leg carries its rule text and technote.
   slot, behind the device's rear face and under the part above (the modules
   plug into the rear cooling ducts, so there is no room behind them). Vertical
   runs are on the rear posts. Horizontal runs between posts are in the bottom or
-  top rear tray. SSC and junction-box DC plugs are matched by letter (C ↔ C,
-  D ↔ D).
-- **DC** (TN0162): lock out the inverter power first, then match each plug's
-  letter and colour, running up the front of the column.
+  top rear tray. SSC front DC sockets read, left to right, String+, Bus+, Bus-, String-;
+  the junction box Bus+ / Bus- go to the SSC Bus+ / Bus- (the inner pair).
+- **DC** (TN0162): lock out the inverter power first, then junction box Bus+ to SSC Bus+ and
+  Bus- to Bus-, running up the front of the column.
 
 ## Assignments
 
@@ -133,5 +133,5 @@ Each route is a list of legs; each leg carries its rule text and technote.
 
 Tests: `node tests/guide.test.js` (53 checks: part counts, AYK numbering,
 port uniqueness, technote rules per leg, deterministic routes. For rack 1:
-measured socket order, plug letters matching, routes inside the rack and
+measured socket order, Bus+ / Bus- matching, routes inside the rack and
 inside their slots, holders and trunk).

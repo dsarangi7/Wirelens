@@ -53,7 +53,7 @@ const GUIDE_CONNECTORS = {
   'LP16-4': { name: 'LP16-4 plug (4-pin)', pins: '1–4' },
   'LP16-4R': { name: 'LP16-4 plug (4-pin)', pins: 'Pins 1–2: remote E-stop, two-wire 10k/1k resistor network with NC E-stop button. Pins 3–4: fault output, 24 V optical relay.' },
   'RJ45': { name: '8-pin Ethernet (RJ45)', pins: '8-pin Ethernet' },
-  'DC': { name: 'DC power plug', pins: 'Plug letter and colour must match the socket; align the two small key pins. Push the side button to unplug.' },
+  'DC': { name: 'DC power plug', pins: 'Polarity must match: junction box Bus+ to SSC Bus+, Bus- to Bus-; String+ / String- go to the string ends. Align the two small key pins. Push the side button to unplug.' },
 };
 
 /* Cable categories (colours used in the 3D view and the list). */
@@ -311,12 +311,13 @@ function guideRoute(rack, cable, lane) {
   if (cable.front) { /* TN0162: DC at the front, SSC strip to junction box */
     const a = guidePortPos(rack, cable.from), b = guidePortPos(rack, cable.to);
     const jb = guidePart(rack, cable.to.dev), up = jb.y0 - 40 + oy * 0.5, zf = 70 + oz;
-    leg('Lock out the power from the inverter first. Plug into the SSC socket with the same letter and colour; make sure the 2 small key pins line up.', 'TN0162',
+    const ssc = guidePart(rack, cable.from.dev), sName = (ssc.labels && ssc.labels[cable.from.port]) || cable.from.port, jName = (jb.labels && jb.labels[cable.to.port]) || cable.to.port;
+    leg('Lock out the power from the inverter first. Plug into the SSC ' + sName + ' socket (the SSC front reads String+, Bus+, Bus-, String- from the left); make sure the 2 small key pins line up.', 'TN0162',
       [a, [a[0], a[1], zf], [a[0], a[1] - 25, zf]]);
     const px = guideNearest(posts, a[0]) + ox * 0.6;
     leg('Run the cable up the front of the rack column to the junction box and tie it down.', 'TN0162',
       [[a[0], a[1] - 25, zf], [px, a[1] - 25, zf], [px, up, zf], [b[0], up, zf]]);
-    leg('Plug into the junction-box socket with the same letter and colour. To unplug, push the side button.', 'TN0162',
+    leg('Plug into the junction-box ' + jName + ' socket: Bus+ to Bus+, Bus- to Bus-. To unplug, push the side button.', 'TN0162',
       [[b[0], up, zf], [b[0], b[1], zf], b]);
     return legs;
   }
