@@ -104,6 +104,10 @@ html:has(body.home) { scroll-behavior: smooth; background: #0c0d10; }
 .hp-grp h4 span { margin-left: 4px; opacity: .7; }
 .hp-grp .hrow + .hrow { margin-top: 6px; }
 .hp-note { color: var(--muted); font-size: 12.5px; margin: 0; }
+.dl-off { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 9px 12px; border: 1px dashed var(--line); border-radius: 10px; text-decoration: none; color: var(--text); font-size: 13px; }
+.dl-off:hover { border-color: var(--accent); } .dl-off svg { width: 18px; height: 18px; flex: none; } .dl-off small { display: block; color: var(--muted); font-size: 11.5px; }
+.crumb + .dl-off { margin-top: 12px; } .offline .dl-off { display: none; }
+.offline-badge { position: fixed; left: 10px; bottom: 10px; z-index: 60; background: #7a4b00; color: #fff; font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 6px; opacity: .92; }
 .mob-only { display: none !important; }
 /* signed-in line + admin "Users" tab (js/admin.js; only shown when the admin service answers) */
 .h-who { margin: 16px 0 0; font-size: 12.5px; color: var(--muted); }
@@ -645,9 +649,9 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
     <section class="card" id="card" hidden aria-live="polite"></section>
   </main>
 </div>
-<script src="js/racks.js?v=8"></script>
-<script src="js/guide-data.js?v=8"></script>
-<script type="module" src="js/guide3d.js?v=8"></script>
-<script src="js/admin.js?v=8"></script>
+<script src="js/racks.js?v=9"></script>
+<script src="js/guide-data.js?v=9"></script>
+<script type="module" src="js/guide3d.js?v=9"></script>
+<script src="js/admin.js?v=9"></script>
 </body>
 </html>

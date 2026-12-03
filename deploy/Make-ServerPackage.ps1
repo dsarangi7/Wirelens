@@ -5,7 +5,7 @@
 
   Output: dist\Wirelens-server-package.zip (dist\ is git-ignored), containing
     SERVER.md, nginx-wirelens.conf, Update-Wirelens.ps1   (install / update guide and scripts)
-    Wirelens-data.zip                                     (projects\: racks.local.json + rack models, CONFIDENTIAL)
+    Wirelens-data.zip                                     (projects\: racks.local.json + rack models + offline copies, CONFIDENTIAL)
   The code itself is not in the package: the server pulls it from Gitea.
 #>
 param(
@@ -34,6 +34,12 @@ foreach ($f in $files) {
   New-Item -ItemType Directory -Force (Split-Path $dst -Parent) | Out-Null
   Copy-Item (Join-Path $root $f) $dst
 }
+# offline copies (home page "Download for offline use"): one zip per project + one with everything, and offline.json
+$offTools = Join-Path $root 'tools\offline'
+if (-not (Test-Path (Join-Path $offTools 'node_modules\esbuild'))) { Push-Location $offTools; npm install --no-audit --no-fund; Pop-Location }
+node (Join-Path $root 'tools\make-offline.js') --dir (Join-Path $stage 'data\projects')
+if ($LASTEXITCODE) { throw 'Building the offline copies failed (tools/make-offline.js)' }
+
 $dataZip = Join-Path $stage 'Wirelens-data.zip'
 Compress-Archive -Path (Join-Path $stage 'data\projects') -DestinationPath $dataZip
 Remove-Item (Join-Path $stage 'data') -Recurse -Force

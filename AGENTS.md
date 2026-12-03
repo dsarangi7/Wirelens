@@ -15,6 +15,7 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
 node tests/guide.test.js                           # must stay green (73+ checks)
 node tests/admin.test.js                           # admin service (users file editor), 11 checks
+node tests/offline.test.js                         # offline copy builder + runtime (pack check needs npm install in tools/offline)
 ```
 Confidential project racks also have their own tests (see the project's AGENTS.md); run them before you finish.
 The page must be served over http (it fetches JSON and GLB). After a change, hard-reload the browser.
@@ -43,6 +44,7 @@ assets/guide/            published racks: <id>.json, <id>.glb, racks.json (picke
 tools/step-to-guide.py   SolidWorks STEP -> <id>.glb + <id>.parts.json (cascadio, trimesh, fast-simplification, scipy);
                          --profile, --axes, --mirror-x (see below), --keep, --front-ports, --hull
 tools/make-guide-rack.js rack JSON from a DXF, or from parts.json with --step (S10195 family)
+tools/make-offline.js    offline copies (zip, opens from disk without internet); tools/offline: runtime.js + npm packages
 tests/guide.test.js      engine tests;  tests/admin.test.js  admin service tests
 deploy/                  production server: Update-Wirelens.ps1, Make-ServerPackage.ps1, SERVER.md, nginx-wirelens.conf,
                          admin/wirelens-admin.js (+ .example.json config)
@@ -86,6 +88,12 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
   same type and length within 60 mm, coded T1, T2 ...). The model shows one example per group (spread apart) tagged
   "name ×qty"; a row lights up every place (`#kit=<code>`), tagged with the number or, without one, the length.
   Why type by default: on real projects each front harness often has its own number, so "by number" gives ×1 everywhere.
+
+## Offline copy (field sites without internet, Dec 2026)
+The home page offers "Download … for offline use" (all projects, or one project in its folder). The zip opens by double-clicking
+`index.html`, with no server and no internet: viewer + three.js bundled into one classic script, rack JSON/GLB as data scripts,
+`window.fetch` answered from them (`tools/offline/runtime.js`). Built by `tools/make-offline.js` (inside `Make-ServerPackage.ps1`).
+Keep data loading through `fetch()` and update `offlineHtml()` when the script tags in `index.html` change. Details: SKILL.md.
 
 ## Logins and the admin panel
 - The production site is behind nginx `auth_basic`; the users file (`email:$apr1$...`) lives in the nginx `conf` folder,

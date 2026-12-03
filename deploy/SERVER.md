@@ -8,7 +8,7 @@ How it fits together:
 | What | Where it comes from | How it gets updated |
 |---|---|---|
 | Viewer code: `index.html`, `js\`, `assets\` | Gitea `{{GITEA}}` | `git pull` (Update-Wirelens.ps1) |
-| Project data: `projects\` (racks list + rack models, **confidential**) | `Wirelens-data.zip` in this package | `Update-Wirelens.ps1 -DataZip ...` |
+| Project data: `projects\` (racks list + rack models + offline copies for the home page download, **confidential**) | `Wirelens-data.zip` in this package | `Update-Wirelens.ps1 -DataZip ...` |
 | nginx settings | `nginx-wirelens.conf` | once, at install |
 
 `projects\` is not in git on purpose, so `git pull` never overwrites or deletes it.

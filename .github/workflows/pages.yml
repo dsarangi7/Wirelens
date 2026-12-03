@@ -23,6 +23,7 @@ jobs:
         with:
           node-version: 20
       - run: node tests/guide.test.js
+      - run: node tests/offline.test.js
 
   deploy:
     needs: test

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test
         shell: powershell
-        run: node tests/guide.test.js; if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: node tests/guide.test.js; if ($LASTEXITCODE -ne 0) { exit 1 }; node tests/offline.test.js; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Copy the site (page, scripts, assets, IIS config only)
         shell: powershell
         run: |

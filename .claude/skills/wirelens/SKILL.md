@@ -125,6 +125,22 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
   `Update-Wirelens.ps1 -DataZip`. Admin service = Task Scheduler task (SYSTEM), not PM2. Details: `deploy/SERVER.md`.
 - Customer projects never on GitHub Pages (public): company server behind the login only.
 
+## Offline copy (owner request, Dec 2026: field sites without internet)
+- `node tools/make-offline.js --dir <folder>` writes one zip per project + `Wirelens-offline-all.zip` + `offline.json`;
+  `--out <zip> [--project "<name>"]` makes one. Build-time packages: `npm install` in `tools/offline` (three.js pinned to the
+  importmap version, the tool checks; esbuild). `Make-ServerPackage.ps1` runs it into the data zip's `projects\`.
+- The user unpacks the zip and double-clicks `index.html` (file://, no server, no internet). Browsers block fetch() and module
+  scripts on file://, so the pack has: `lib/wirelens.js` = `js/guide3d.js` + three.js bundled as ONE classic script (esbuild
+  IIFE); every rack JSON / GLB as a classic script `data/N.js` (`WirelensOffline.add(path, type, text|base64)`);
+  `lib/offline.js` (`tools/offline/runtime.js`) replaces `window.fetch` and loads a data script on first use; `./` links go
+  to `index.html`; `html.offline` class + "Offline copy · date" badge. App code is unchanged: keep data access via `fetch()`.
+- Home page: `js/racks.js` reads `projects/offline.json` and shows "Download … for offline use" (all projects on the folder
+  list, each project in its folder). The zips sit directly in `projects/` because nginx 404s `projects/<x>/` outside `cad/`.
+- If `index.html` script tags change, `offlineHtml()` throws: update it. Tests: `node tests/offline.test.js`. Check a pack
+  from disk in a real browser (the app's browser pane shows local files only as static snapshots): Playwright Chromium
+  `--headless=new --screenshot=... "file:///.../index.html?rack=<id>"` started via Start-Process.
+- Offline zips carry confidential data out of the login: they are only behind it on the server; the README in each says so.
+
 ## Device view and harness kit
 - Device view: click a device (invisible pick boxes from part boxes; cables/ports on its face win), search its name, or
   `#dev=<id>`. All its cables lit together, harness tags, running lights, card with port → other end and lengths.

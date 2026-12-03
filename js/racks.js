@@ -48,6 +48,15 @@
   const FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>';
   const RACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 7.5h8M8 11h8M8 14.5h8M8 18h3"/></svg>';
   const rackCount = p => p.groups.reduce((n, g) => n + g.racks.length, 0);
+  const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>';
+  /* offline copies (tools/make-offline.js --dir projects: offline.json + zips next to racks.local.json): [{project ('*' = all), file, bytes, racks, made}] */
+  function offlineLink(packs, project) {
+    const p = (packs || []).find(x => x.project === project);
+    if (!p) return '';
+    const what = project === '*' ? 'all projects' : 'this project';
+    return `<a class="dl-off" href="projects/${encodeURIComponent(p.file)}" download title="A copy of ${what} that runs without internet: unzip it, then double-click index.html">${DL_ICON}
+      <span><b>Download ${what} for offline use</b><small>${(p.bytes / 1048576).toFixed(1)} MB · ${plural(p.racks, 'rack')} · made ${esc(p.made)} · unzip, then open index.html</small></span></a>`;
+  }
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   function renderHome(el, list) {
     el.innerHTML = `<div class="hp-head"><div><h2>Projects</h2><p>Open a project, then pick a rack or bank.</p></div>
@@ -56,6 +65,10 @@
       <div id="homeBody"></div>`;
     const body = el.querySelector('#homeBody'), input = el.querySelector('#homeSearch');
     const all = rackGroups(list, '');
+    let packs = [];
+    if (!document.documentElement.classList.contains('offline')) {
+      fetch('projects/offline.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : [])).then(p => { packs = Array.isArray(p) ? p : []; if (packs.length) draw(); }, () => {});
+    }
     const stats = document.getElementById('homeStats');
     if (stats) stats.innerHTML = `<div><b>${all.length}</b><span>${all.length === 1 ? 'Project' : 'Projects'}</span></div><div><b>${list.length}</b><span>Racks &amp; banks</span></div>`;
     const openName = () => { const m = /^#project=(.+)$/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
@@ -74,12 +87,12 @@
       }
       const p = all.find(x => x.project === openName());
       if (p) {
-        body.innerHTML = `<nav class="crumb" aria-label="Breadcrumb"><a href="./" data-up>‹ All projects</a><span>/</span><b>${esc(p.project)}</b></nav>` +
+        body.innerHTML = `<nav class="crumb" aria-label="Breadcrumb"><a href="./" data-up>‹ All projects</a><span>/</span><b>${esc(p.project)}</b></nav>` + offlineLink(packs, p.project) +
           p.groups.map(g => `<div class="hp-grp"><h4>${esc(g.name)}<span>${g.racks.length}</span></h4>${g.racks.map(row).join('')}</div>`).join('');
         body.querySelector('[data-up]').onclick = e => { e.preventDefault(); go(null); };
         return;
       }
-      body.innerHTML = all.length ? `<div class="folders">${all.map(x => `<button class="folder" data-p="${esc(x.project)}"><span class="f-ic">${FOLDER_ICON}</span>
+      body.innerHTML = all.length ? offlineLink(packs, '*') + `<div class="folders">${all.map(x => `<button class="folder" data-p="${esc(x.project)}"><span class="f-ic">${FOLDER_ICON}</span>
           <span class="f-t"><b>${esc(x.project)}</b><small>${plural(rackCount(x), 'rack')} · ${esc(x.groups.map(g => g.name).join(', '))}</small></span><span class="chev">›</span></button>`).join('')}</div>`
         : '<p class="empty">No projects yet.</p>';
       body.querySelectorAll('.folder').forEach(b => { b.onclick = () => go(b.dataset.p); });
@@ -168,7 +181,7 @@
     if (store('wirelens.rail') === '1') app.classList.add('rail-min');
   }
 
-  const api = { rackInfo, rackGroups, rackList, renderHome, renderRail };
+  const api = { rackInfo, rackGroups, rackList, renderHome, renderRail, offlineLink };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WirelensRacks = api;
 })(typeof window !== 'undefined' ? window : globalThis);
