@@ -108,6 +108,9 @@ html:has(body.home) { scroll-behavior: smooth; background: #0c0d10; }
 .dl-off:hover { border-color: var(--accent); } .dl-off svg { width: 18px; height: 18px; flex: none; } .dl-off small { display: block; color: var(--muted); font-size: 11.5px; }
 .crumb + .dl-off { margin-top: 12px; } .offline .dl-off { display: none; }
 .offline-badge { position: fixed; left: 10px; bottom: 10px; z-index: 60; background: #7a4b00; color: #fff; font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 6px; opacity: .92; }
+.h-beian { text-align: center; margin: 10px 0; font-size: 14px; padding: 0 0 6px; }
+.h-beian a { color: var(--muted); text-decoration: none; }
+.h-beian a:hover { color: var(--text); text-decoration: underline; }
 .mob-only { display: none !important; }
 /* signed-in line + admin "Users" tab (js/admin.js; only shown when the admin service answers) */
 .h-who { margin: 16px 0 0; font-size: 12.5px; color: var(--muted); }
@@ -611,6 +614,8 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
   <aside class="h-side" aria-label="Projects"><div class="hs-tabs" id="hsTabs" role="tablist" hidden><button class="on" data-hs="projects" role="tab" aria-selected="true">Projects</button><button data-hs="users" role="tab" aria-selected="false">Users</button></div>
     <div id="homeMain"></div><div id="adminMain" hidden></div></aside>
   </div>
+  <!-- 网页底部备案号 (website filing number, required for the site hosted in China) -->
+  <footer class="h-beian"><a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener">粤ICP备2025451734号-1</a></footer>
 </div>
 <div class="app">
   <header>
