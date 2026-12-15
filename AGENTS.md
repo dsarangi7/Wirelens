@@ -29,7 +29,8 @@ The page must be served over http (it fetches JSON and GLB). After a change, har
    which is git-ignored, and the source folders (`*Cable and Rack Arrangement/`, `technotes/`, `*.dxf`, `*.STEP`) are ignored too.
    Before committing, scan the diff for project names and part numbers (e.g. `H6\d{6}`, `P4\d{6}`) that are not S10195 demo data.
 3. **Commit or push only when the owner asks.** Pushing goes to both remotes: `origin` (company Gitea) and `github`.
-   End commit messages with a line naming the agent that made them.
+   End commit messages with a line naming the agent that made them. The Gitea push can fail on authentication from an
+   agent shell: then say so and let the owner run `git push origin main` (never ask for or store the password).
 4. **Engine code is generic.** `js/` and `tools/` must not hard-code a project: project data comes in through the rack
    JSON (`rack.cables`, `geom`, `portLabels` …) or a profile file passed on the command line.
 5. English-only UI. Keep tests green; add tests for every new rack or rule.
@@ -74,6 +75,8 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
 - Hero (title with an animated wire, AYK logo spinning in a glass panel), then a split: scrolling tutorial on the left
   (a pinned sketch `#tm`; each `.tstep` sets `data-screen` / `data-mode` / `data-hl`), projects on the right (sticky).
 - Projects show as folders (`#project=<name>` in the URL, Back closes it); search covers every project.
+- Footer `footer.h-beian`: the China ICP filing number (粤ICP备2025451734号-1, linked to beian.mps.gov.cn), required because
+  the production server is in China (company request, Dec 2026). Keep it at the bottom of `#home`; do not remove or reword it.
 - Home colours are neutral graphite (`body.home` overrides the CSS variables); the rack viewer keeps its blue theme.
 - If you edit the inline CSS, check the braces balance: one stray `}` once dropped the `aside { min-height: 0 }` rule, so long
   harness lists stretched the page to 4500 px and broke the 3D view and the mouse.

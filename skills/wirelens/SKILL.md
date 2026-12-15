@@ -118,6 +118,8 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Home (`js/racks.js`, `index.html` #home): hero, then scrolling tutorial (left, pinned sketch `#tm`; each `.tstep` sets
   `data-screen` / `data-mode` / `data-hl`) and project folders (right, sticky; `#project=<name>`, Back closes it; search covers
   all projects). Neutral colours on `body.home` only.
+- Footer `footer.h-beian` at the bottom of `#home`: China ICP filing number 粤ICP备2025451734号-1 (link beian.mps.gov.cn),
+  required for the server in China (company request, Dec 2026). Keep it; it is in offline copies too.
 - Logins: nginx `auth_basic` + a users file outside the repo. Admin service `deploy/admin/wirelens-admin.js` (127.0.0.1,
   nginx passes `X-Remote-User`, admins from its config, writes need `X-Requested-With: wirelens`); `js/admin.js` = Users tab.
   Dev test: `node deploy/admin/wirelens-admin.js <cfg> --dev you@example.com --static .` with a throwaway users file.
