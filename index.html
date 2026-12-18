@@ -337,6 +337,8 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
 .htable td.h.none { color: var(--muted); font-weight: 400; }
 .htable tr { cursor: pointer; } .htable tbody tr:hover { background: rgba(0,140,255,.1); } .htable tr.sel { background: rgba(0,140,255,.2); }
 .htable i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.htable tr.bomrack td { background: var(--bg2); padding-top: 9px; cursor: default; }
+a.btn { text-decoration: none; display: inline-block; }
 .list { overflow: auto; flex: 1; padding: 6px 8px 12px; }
 .group { border-bottom: 1px solid var(--line); }
 .group summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 9px 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; user-select: none; }
@@ -638,7 +640,7 @@ aside { border-right: 1px solid var(--line); background: var(--bg2); display: fl
     <div class="side-head"><span><a class="rail-home" href="./">← All racks</a> &nbsp; <a class="rail-home" href="./#tutorial">How to use</a></span><button class="btn" id="sideClose" aria-label="Close the list">✕</button></div>
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize the cable list" tabindex="0"></div>
     <div class="side-top">
-      <div class="tabs" role="tablist" aria-label="Side panel"><button class="tab on" data-tab="cables" role="tab" aria-selected="true">Cables</button><button class="tab" data-tab="harness" role="tab" aria-selected="false">Harnesses</button><button class="tab" data-tab="kit" role="tab" aria-selected="false" title="Harness types with quantities, for picking and fitting">Kit</button></div>
+      <div class="tabs" role="tablist" aria-label="Side panel"><button class="tab on" data-tab="cables" role="tab" aria-selected="true">Cables</button><button class="tab" data-tab="harness" role="tab" aria-selected="false">Harnesses</button><button class="tab" data-tab="kit" role="tab" aria-selected="false" title="Harness types with quantities, for picking and fitting">Kit</button><button class="tab" data-tab="bom" id="bomTab" role="tab" aria-selected="false" hidden title="Harness BOM of the project with AYK part numbers (Excel)">BOM</button></div>
       <input class="search" id="search" type="search" placeholder="Find a cable or port (e.g. SSC3, EMS)" aria-label="Find a cable or port">
       <div class="chips" id="chips"></div>
     </div>

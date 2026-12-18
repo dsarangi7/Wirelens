@@ -9,6 +9,13 @@
  *   node wirelens-admin.js [config.json]          (default config: C:/nginx/nginx-1.30.3/conf/wirelens-admin.json)
  *   config: { "htpasswd": "C:/nginx/nginx-1.30.3/conf/wirelens.htpasswd", "admins": ["you@company.com"], "port": 3015 }
  *
+ * Optional harness BOM for the viewer's BOM tab (every signed-in user; GET admin-api/bom?rack=<id>, bom/xlsx?rack=<id>):
+ *   "bom": { "script": "<site>/projects/<generator>.js", "api": "http://127.0.0.1:<port>", "apiKey": "<key>" }
+ *   The generator is project data (not in this repo). It is run as
+ *     node <script> --rack <id> --api <api> --catalog <tmp.json> --out <tmp.xlsx> --view <tmp-view.json>
+ *   with WIRELENS_API_KEY=<apiKey> in its environment, and must exit 0. Results are kept 10 minutes per rack.
+ *   Keep this config file outside the site folder: it holds the key.
+ *
  * Dev only:  node wirelens-admin.js config.json --dev you@company.com --static <site folder>
  *   serves the site too and acts as if <you@company.com> had signed in (for testing the panel without nginx).
  *
@@ -19,6 +26,37 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
+const { execFile } = require('child_process');
+
+/* ---- harness BOM: runs the configured generator, one run at a time per rack, results cached 10 minutes ---- */
+function makeBom(bomCfg, log) {
+  const cache = new Map();   /* rack -> { at, promise } */
+  const TTL = 10 * 60 * 1000, dir = path.join(os.tmpdir(), 'wirelens-bom');
+  const run = rack => new Promise((ok, bad) => {
+    fs.mkdirSync(dir, { recursive: true });
+    const base = path.join(dir, rack + '-' + Date.now());
+    const files = { catalog: base + '-catalog.json', out: base + '.xlsx', view: base + '-view.json' };
+    const args = [bomCfg.script, '--rack', rack, '--api', bomCfg.api, '--catalog', files.catalog, '--out', files.out, '--view', files.view];
+    const env = Object.assign({}, process.env, { WIRELENS_API_KEY: bomCfg.apiKey || process.env.WIRELENS_API_KEY || '' });
+    execFile(process.execPath, args, { env, timeout: 180000, maxBuffer: 4 << 20, windowsHide: true }, (err, stdout, stderr) => {
+      const tail = s => String(s || '').trim().split(/\r?\n/).slice(-3).join(' | ');
+      const rm = f => { try { fs.unlinkSync(f); } catch (e) { /* ignore */ } };
+      rm(files.catalog);
+      if (err) { log('bom ' + rack + ' failed: ' + tail(stderr) + ' ' + tail(stdout)); rm(files.view); rm(files.out); return bad(new Error(tail(stderr) || err.message)); }
+      try { ok({ view: JSON.parse(fs.readFileSync(files.view, 'utf8')), xlsx: fs.readFileSync(files.out) }); }
+      catch (e) { bad(e); }
+      finally { rm(files.view); rm(files.out); }
+    });
+  });
+  return (rack, fresh) => {
+    const c = cache.get(rack);
+    if (c && !fresh && Date.now() - c.at < TTL) return c.promise;
+    const promise = run(rack); cache.set(rack, { at: Date.now(), promise });
+    promise.catch(() => cache.delete(rack));
+    return promise;
+  };
+}
 
 /* ---- Apache apr1 (MD5) password hash, the format nginx auth_basic reads on every platform ---- */
 const ITOA = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -76,6 +114,8 @@ function makeHandler(cfg, opts) {
   opts = opts || {};
   const admins = new Set((cfg.admins || []).map(a => String(a).toLowerCase()));
   const log = opts.log || (m => console.log(new Date().toISOString() + ' ' + m));
+  const bomOk = !!(cfg.bom && cfg.bom.script && cfg.bom.api && (opts.bomRunner || fs.existsSync(cfg.bom.script)));
+  const bom = bomOk ? (opts.bomRunner || makeBom(cfg.bom, log)) : null;
   const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
   const body = req => new Promise((ok, bad) => {
     let s = ''; req.setEncoding('utf8');
@@ -90,6 +130,22 @@ function makeHandler(cfg, opts) {
     if (!me) return send(res, 401, { error: 'Not signed in.' });
     const isAdmin = admins.has(me);
     if (req.method === 'GET' && p === '/me') return send(res, 200, { user: me, admin: isAdmin });
+
+    /* harness BOM (all signed-in users, read only) */
+    if (req.method === 'GET' && p === '/bom/status') return send(res, 200, { available: bomOk });
+    if (req.method === 'GET' && (p === '/bom' || p === '/bom/xlsx')) {
+      if (!bom) return send(res, 404, { error: 'The harness BOM is not set up on this server.' });
+      const rack = String(url.searchParams.get('rack') || '');
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(rack)) return send(res, 400, { error: 'Bad rack id.' });
+      let r;
+      try { r = await bom(rack, url.searchParams.get('fresh') === '1'); }
+      catch (e) { return send(res, 502, { error: 'The BOM could not be made: ' + String(e.message || e).slice(0, 300) }); }
+      if (p === '/bom') return send(res, 200, r.view);
+      const name = String(r.view.project || rack).replace(/[^\w.-]+/g, '_') + '-harness-BOM-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.xlsx';
+      log(me + ' downloaded ' + name);
+      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="' + name + '"', 'Cache-Control': 'no-store' });
+      return res.end(r.xlsx);
+    }
     if (req.method !== 'GET') {
       /* only our page can call this: a custom header forces a CORS preflight that other sites cannot pass */
       if (req.headers['x-requested-with'] !== 'wirelens') return send(res, 403, { error: 'Bad request origin.' });
@@ -161,4 +217,4 @@ if (require.main === module) {
   }).listen(port, '127.0.0.1', () => console.log(`Wirelens admin on 127.0.0.1:${port} · users file ${cfg.htpasswd} · admins ${cfg.admins.join(', ')}${devUser ? ' · DEV user ' + devUser : ''}`));
 }
 
-module.exports = { apr1, readUsers, writeUsers, makeHandler, checkPassword };
+module.exports = { apr1, readUsers, writeUsers, makeHandler, checkPassword, makeBom };

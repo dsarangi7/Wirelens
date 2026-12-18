@@ -481,6 +481,7 @@ function renderChips() {
 function renderList() {
   if (state.tab === 'harness') return renderHarness();
   if (state.tab === 'kit') return renderKit();
+  if (state.tab === 'bom') return renderBom();
   const q = state.query.trim().toLowerCase();
   const items = state.cables.filter(c => shown(c) && (!q || (c.title + ' ' + c.part + ' ' + c.id + ' ' + (c.to.ext || '')).toLowerCase().includes(q)));
   const groups = {};
@@ -531,9 +532,52 @@ function downloadCsv(rows, suffix) {
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   state.tab = b.dataset.tab;
   document.querySelectorAll('.tab').forEach(t => { t.classList.toggle('on', t === b); t.setAttribute('aria-selected', t === b); });
-  $('search').placeholder = state.tab === 'harness' ? 'Find a harness number or cable' : state.tab === 'kit' ? 'Find a harness number or type' : 'Find a cable, port or device (e.g. SSC3, EMS)';
+  $('search').placeholder = state.tab === 'harness' ? 'Find a harness number or cable' : state.tab === 'kit' ? 'Find a harness number or type' : state.tab === 'bom' ? 'Find a part number or name' : 'Find a cable, port or device (e.g. SSC3, EMS)';
   renderList(); applyHighlight();
 });
+/* BOM tab: harness BOM of the whole project from the AYK Item Master. Made on the server (deploy/admin/wirelens-admin.js
+   runs the project's generator with the Item Master key); the tab only shows when the server has it set up. */
+const bomApi = p => 'admin-api/bom' + p + (p.includes('?') ? '&' : '?') + 'rack=' + encodeURIComponent(RACK);
+async function bomSetup() {
+  try { const r = await fetch('admin-api/bom/status', { cache: 'no-store', credentials: 'same-origin' }); if (r.ok && (await r.json()).available) $('bomTab').hidden = false; }
+  catch (e) { /* no server: no BOM tab */ }
+}
+function loadBom(fresh) {
+  state.bom = { loading: true };
+  renderList();
+  fetch(bomApi(fresh ? '?fresh=1' : ''), { cache: 'no-store', credentials: 'same-origin' })
+    .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; })
+    .then(j => { state.bom = { data: j }; }, e => { state.bom = { error: e.message }; })
+    .then(() => { if (state.tab === 'bom') renderList(); });
+}
+function bomGroup(line) {
+  const ids = line.ids.filter(id => state.cables.some(c => c.id === id)); if (!ids.length) return null;
+  const lens = ids.map(id => harnessOf(id).length), c0 = state.cables.find(c => c.id === ids[0]);
+  const kit = { code: 'BOM-' + (line.pn || line.en), name: (line.pn || 'NEW') + ' ' + line.en, qty: ids.length, cat: c0.cat, ids,
+    numbers: line.pn ? [line.pn] : [], harness: line.pn, part: line.en + ' · ' + line.len, length: Math.min(...lens), lengthMax: Math.max(...lens), assumed: false };
+  return kitGroup(kit);
+}
+function renderBom() {
+  const b = state.bom;
+  if (!b) return loadBom(false);
+  if (b.loading) { $('list').innerHTML = '<p class="hnote" style="padding:10px">Making the harness BOM from the AYK Item Master… (up to a minute)</p>'; return; }
+  if (b.error) { $('list').innerHTML = `<p class="hnote" style="padding:10px">${esc(b.error)}</p><div class="hbar"><span></span><button class="btn" id="bomRetry">Try again</button></div>`; $('bomRetry').onclick = () => loadBom(true); return; }
+  const d = b.data, q = state.query.trim().toLowerCase();
+  const all = d.racks.flatMap(r => r.lines), pcs = all.reduce((n, l) => n + l.qty, 0), nNew = all.filter(l => l.status === 'New').length;
+  const hit = l => !q || [l.pn, l.en, l.cn, l.len, l.result].join(' ').toLowerCase().includes(q);
+  const sel = state.group && state.group.kind === 'kit' && state.group.key;
+  const row = (l, here) => `<tr${here ? ` data-l="${esc(l.ids.join(' '))}"` : ''}${sel === 'BOM-' + (l.pn || l.en) && here ? ' class="sel"' : ''} title="${esc(l.result + '\n' + l.where.join('\n'))}"><td class="h${l.pn ? '' : ' none'}">${l.pn ? esc(l.pn) : '<b style="color:#ff9f1c">NEW</b>'}</td><td>${esc(l.en)}<small style="display:block;color:var(--muted)">${esc(l.len)}${l.kids.length ? ' · ' + esc(l.kids.map(k => k[2] + '× ' + k[0]).join(', ')) : ''}</small></td><td class="n"><span class="qty">${l.qty}</span></td></tr>`;
+  $('list').innerHTML = `<div class="hbar"><span>${esc(d.project)} · ${d.racks.length} rack${d.racks.length === 1 ? '' : 's'} · ${all.length} lines · ${pcs} pcs${nNew ? ` · <b style="color:#ff9f1c">${nNew} new</b>` : ''}</span><span><button class="btn" id="bomFresh" title="Make it again from the live Item Master">Refresh</button> <a class="btn" id="bomXlsx" href="${esc(bomApi('/xlsx'))}" download>Excel</a></span></div>
+    <div class="hnote">Harness part numbers from the AYK Item Master (${d.catalog.items.toLocaleString('en-US')} items, ${esc(d.catalog.at.slice(0, 16).replace('T', ' '))} UTC). A drawing number on the cable is used as it is; otherwise the part of the same type nearest to the Wirelens length (+ allowance). <b style="color:#ff9f1c">NEW</b> = no part of that length: apply for a part number. Cooling fans are not matched by length. Check before release. Click a line of this rack to see its cables.</div>
+    <table class="htable"><thead><tr><th>Part number</th><th>Name · length · connectors</th><th style="text-align:right">Qty</th></tr></thead>` +
+    d.racks.map(r => { const lines = r.lines.filter(hit), here = r.id === RACK;
+      return `<tbody><tr class="bomrack"><td colspan="3"><b>${esc(r.label)}</b>${here ? ' · this rack' : ''} <small style="color:var(--muted)">${lines.length} lines</small></td></tr>` + lines.map(l => row(l, here)).join('') + '</tbody>'; }).join('') + '</table>';
+  $('list').querySelectorAll('tr[data-l]').forEach(tr => tr.onclick = () => {
+    const l = d.racks.find(r => r.id === RACK).lines.find(x => x.ids.join(' ') === tr.dataset.l);
+    const g = l && bomGroup(l); if (g) openGroup(g);
+  });
+  $('bomFresh').onclick = () => loadBom(true);
+}
 /* drag the right edge of the cable list to resize it (remembered per browser) */
 /* phones / portrait tablets: the cable list is a drawer */
 function setDrawer(open) {
@@ -906,7 +950,7 @@ let TECHNOTES = GUIDE_TECHNOTES;
   buildCables();
   $('cadBtn').onclick = () => setCad(!cad.visible);
   loadCad(r);
-  setupFrontSeg(); renderChips(); renderList(); applyHighlight();
+  setupFrontSeg(); renderChips(); renderList(); applyHighlight(); bomSetup();
   const counts = {}; r.parts.forEach(p => { counts[p.kind] = (counts[p.kind] || 0) + 1; });
   $('about').innerHTML = `<b>Rack ${esc(r.name)}</b> from <i>${esc(r.source)}</i> (${r.from === 'step' ? 'SolidWorks 3D model' : 'front view, scale 1:' + r.scale}). ${counts.ssc || 0} SSCs, ${counts.acdp || 0} ACDPs, ${counts.msm || 0} MSM, ${counts.jb || 0} junction boxes, ${counts.module || 0} modules; ${state.cables.length} cables.
     Routes follow ${Object.keys(TECHNOTES).join(', ')}.<br><b>Draft assumptions</b><ul>${(r.assumptions || GUIDE_ASSUMPTIONS).map(a => '<li>' + esc(a) + '</li>').join('')}</ul>`;

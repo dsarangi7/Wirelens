@@ -150,6 +150,10 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Kit tab: `guideKits(rows, {by: 'type'|'number', scope: 'front'|'rear'|'all'})`. Type = category + kinds at both ends
   (`guideHarnesses` rows carry `ends`). One example per group in the model ("name ×qty"); a group lights every place
   (`#kit=<code>`), tagged with number or length. Default by type (unique numbers per cable make "by number" ×1).
+- BOM tab: project harness BOM with Item Master part numbers + Excel, made on the server by the admin service running the
+  generator in its config (`"bom": {script, api, apiKey}`; `--rack --api --catalog --out --view`). Hidden unless
+  `admin-api/bom/status` is available. Generator = confidential data in `projects/<folder>/`, packaged via
+  `projects/server-tools.txt`. Details in AGENTS.md.
 
 ## Viewer gotchas
 - Inline CSS: check the braces balance after editing. A stray `}` dropped `aside { min-height: 0 }`; long harness lists then

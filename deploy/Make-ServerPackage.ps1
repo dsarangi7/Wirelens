@@ -34,6 +34,18 @@ foreach ($f in $files) {
   New-Item -ItemType Directory -Force (Split-Path $dst -Parent) | Out-Null
   Copy-Item (Join-Path $root $f) $dst
 }
+# server-side tools kept with the project data (e.g. the harness BOM generator the admin service runs for the BOM tab):
+# projects\server-tools.txt lists folders under projects\, one per line; their .js files go in the package.
+# nginx serves nothing under projects\<folder>\ except cad\, so they stay private.
+$toolList = Join-Path $root 'projects\server-tools.txt'
+if (Test-Path $toolList) {
+  foreach ($d in (Get-Content $toolList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })) {
+    $srcDir = Join-Path $root ('projects\' + $d)
+    if (-not (Test-Path $srcDir)) { throw "server-tools.txt: no folder projects\$d" }
+    $dstDir = Join-Path $stage ('data\projects\' + $d); New-Item -ItemType Directory -Force $dstDir | Out-Null
+    Get-ChildItem $srcDir -File -Filter *.js | ForEach-Object { Copy-Item $_.FullName $dstDir; [void]$files.Add('projects\' + $d + '\' + $_.Name) }
+  }
+}
 # offline copies (home page "Download for offline use"): one zip per project + one with everything, and offline.json
 $offTools = Join-Path $root 'tools\offline'
 if (-not (Test-Path (Join-Path $offTools 'node_modules\esbuild'))) { Push-Location $offTools; npm install --no-audit --no-fund; Pop-Location }

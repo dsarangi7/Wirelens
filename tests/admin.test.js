@@ -82,6 +82,35 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; conso
     assert.deepStrictEqual(r.json.users, [{ user: 'boss@example.com', admin: true }, { user: 'ann@example.com', admin: false }]);
   });
 
+  await ok('BOM: hidden without a bom config, rejects no login and bad rack ids', async () => {
+    assert.deepStrictEqual((await call('GET', '/bom/status', 'ann@example.com')).json, { available: false });
+    assert.strictEqual((await call('GET', '/bom?rack=r1', 'ann@example.com')).code, 404);
+  });
+  {
+    const asked = [];
+    const runner = async (rack, fresh) => { asked.push([rack, fresh]); if (rack === 'broken') throw new Error('no catalogue'); return { view: { project: 'PX 1', racks: [] }, xlsx: Buffer.from('PK-test') }; };
+    const s2 = http.createServer(makeHandler({ htpasswd: file, admins: ['boss@example.com'], bom: { script: 'gen.js', api: 'http://127.0.0.1:1' } }, { log: () => {}, bomRunner: runner }));
+    await new Promise(r => s2.listen(0, '127.0.0.1', r));
+    const get = (p, user) => new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port: s2.address().port, path: '/wirelens/admin-api' + p, headers: user ? { 'X-Remote-User': user } : {} }, res => {
+        const b = []; res.on('data', c => b.push(c)); res.on('end', () => resolve({ code: res.statusCode, headers: res.headers, body: Buffer.concat(b) }));
+      }).on('error', reject);
+    });
+    await ok('BOM: any signed-in user gets the view and the Excel file', async () => {
+      assert.strictEqual((await get('/bom/status')).code, 401);
+      assert.deepStrictEqual(JSON.parse((await get('/bom/status', 'ann@example.com')).body), { available: true });
+      assert.strictEqual((await get('/bom?rack=..%2Fetc', 'ann@example.com')).code, 400);
+      assert.strictEqual(JSON.parse((await get('/bom?rack=px-rack1', 'ann@example.com')).body).project, 'PX 1');
+      const x = await get('/bom/xlsx?rack=px-rack1&fresh=1', 'ann@example.com');
+      assert.strictEqual(x.body.toString(), 'PK-test');
+      assert.match(x.headers['content-disposition'], /^attachment; filename="PX_1-harness-BOM-\d{8}\.xlsx"$/);
+      assert.deepStrictEqual(asked, [['px-rack1', false], ['px-rack1', true]]);
+      const bad = await get('/bom?rack=broken', 'ann@example.com');
+      assert.strictEqual(bad.code, 502); assert.match(JSON.parse(bad.body).error, /no catalogue/);
+    });
+    s2.close();
+  }
+
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
   console.log('\nAdmin tests passed: ' + passed);
 })().catch(e => { console.error('FAIL ', e); process.exit(1); });

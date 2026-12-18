@@ -14,7 +14,7 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
 node tests/guide.test.js                           # must stay green (73+ checks)
-node tests/admin.test.js                           # admin service (users file editor), 11 checks
+node tests/admin.test.js                           # admin service (users file editor, BOM routes), 13 checks
 node tests/offline.test.js                         # offline copy builder + runtime (pack check needs npm install in tools/offline)
 ```
 Confidential project racks also have their own tests (see the project's AGENTS.md); run them before you finish.
@@ -90,6 +90,15 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
   (category + kinds of device at both ends, e.g. "Module ↔ module · DC"); `by: 'number'` by harness number (unnumbered:
   same type and length within 60 mm, coded T1, T2 ...). The model shows one example per group (spread apart) tagged
   "name ×qty"; a row lights up every place (`#kit=<code>`), tagged with the number or, without one, the length.
+- **BOM tab** (Dec 2026): harness BOM of the whole project with AYK Item Master part numbers, Excel download. Shown only
+  when `admin-api/bom/status` says `available` (company server with the BOM set up; never on GitHub Pages). The admin
+  service runs the generator named in its config (`"bom": {script, api, apiKey}`) as
+  `node <script> --rack <id> --api <api> --catalog <tmp> --out <tmp.xlsx> --view <tmp.json>` with `WIRELENS_API_KEY`, caches
+  10 min per rack; routes `bom/status`, `bom?rack=`, `bom/xlsx?rack=` (`fresh=1` re-makes it), any signed-in user. The
+  generator, its harness families and part numbers are confidential project data in `projects/<folder>/` (git-ignored),
+  shipped by `Make-ServerPackage.ps1` from the folders listed in `projects/server-tools.txt` (.js files only; nginx hides
+  `projects/<folder>/` except `cad/`). View JSON: {project, catalog{items, at}, racks:[{id, label, lines:[{status Old|New,
+  pn, en, cn, len, qty, where[], ids[], result, kids[[pn, name, qty]]}]}]}; a line of the open rack lights its cables (kit group).
   Why type by default: on real projects each front harness often has its own number, so "by number" gives ×1 everywhere.
 
 ## Offline copy (field sites without internet, Dec 2026)

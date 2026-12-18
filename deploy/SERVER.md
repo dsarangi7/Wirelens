@@ -98,3 +98,13 @@ ginx.exe -s reload`.
 Admins are only changed in `wirelens-admin.json` (then restart the task: `Stop-ScheduledTask AYK_Wirelens_Admin;
 Start-ScheduledTask AYK_Wirelens_Admin`); the panel cannot remove an admin. `Update-Wirelens.ps1` restarts the
 task after each update.
+
+### Harness BOM (BOM tab)
+The viewer's **BOM** tab shows the project's harness BOM with part numbers from the AYK Item Master (BOM Engineering
+Workspace, read-only endpoint `/api/integrations/wirelens/catalog`) and downloads it as Excel. To switch it on, add to
+`wirelens-admin.json` (outside the site folder: it holds the key) and restart `AYK_Wirelens_Admin`:
+
+    "bom": { "script": "C:/apps/Wirelens/projects/harness-bom/bom.js", "api": "http://127.0.0.1:3001", "apiKey": "<WIRELENS_API_KEY of the workspace>" }
+
+The key is the same as `WIRELENS_API_KEY` in the workspace's `.env.local`. The generator comes with the project data
+(data zip). Without the `bom` block, or if the script is missing, the tab stays hidden.

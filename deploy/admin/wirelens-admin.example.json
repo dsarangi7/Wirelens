@@ -1,5 +1,6 @@
 {
   "htpasswd": "C:/nginx/nginx-1.30.3/conf/wirelens.htpasswd",
   "admins": ["admin@example.com"],
-  "port": 3015
+  "port": 3015,
+  "bom": { "script": "C:/apps/Wirelens/projects/harness-bom/bom.js", "api": "http://127.0.0.1:3001", "apiKey": "<key from the BOM workspace .env.local>" }
 }
