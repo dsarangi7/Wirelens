@@ -151,13 +151,52 @@ function cadProgress(url, ev) {
   $('cadBtn').textContent = size && got >= size ? 'CAD model: preparing…' : 'CAD model: ' + (size ? Math.round(got / size * 100) + '%' : (got / 1e6).toFixed(1) + ' MB');
 }
 
+/* Downloads a model. three.js' own loader waits forever when the connection drops half-way, so this one notices a cut or a
+   20 s silence, tries twice more, then fails with the reason. */
+async function getModel(url) {
+  for (let turn = 1; ; turn++) {
+    const stop = new AbortController(); let quiet;
+    const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), 20000); };
+    try {
+      alive();
+      const res = await fetch(url, { signal: stop.signal });
+      if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { why: res.status === 404 ? 'not on the server' : 'server error ' + res.status, final: res.status < 500 });
+      const total = res.headers.get('Content-Encoding') ? 0 : Number(res.headers.get('Content-Length')) || 0;
+      if (!res.body) return await res.arrayBuffer();
+      const reader = res.body.getReader(), parts = []; let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        alive(); parts.push(value); loaded += value.length; cadProgress(url, { loaded, total });
+      }
+      return await new Blob(parts).arrayBuffer();
+    } catch (err) {
+      if (err.final || turn === 3) throw Object.assign(err, { why: err.why || 'connection lost' });
+      cadLoads.delete(url); $('cadBtn').textContent = 'CAD model: trying again…';
+      await new Promise(r => setTimeout(r, turn * 1000));
+    } finally { clearTimeout(quiet); }
+  }
+}
+/* A model that did not load: the button says why, a click tries again */
+const cadFailed = [];
+function showCadFailure() {
+  const btn = $('cadBtn'), f = cadFailed[0]; if (!f) return;
+  btn.disabled = false; btn.classList.remove('on');
+  btn.textContent = 'CAD model: ' + f.why + ' · try again';
+  btn.title = cadFailed.map(x => x.rack.model.url.split('/').pop() + ': ' + x.why).join('\n');
+}
+function retryCad() {
+  const again = cadFailed.splice(0); $('cadBtn').title = '';
+  return Promise.all(again.map(f => loadCad(f.rack))).then(showCadFailure);
+}
+
 /* Loads rack.model, or every entry of rack.models ({url, matrix: 16 numbers, column-major, model units -> guide metres}). */
 function loadCad(rack) {
   if (rack.models) return Promise.all(rack.models.map(m => loadCad({ model: m }))).then(r => r.every(Boolean));
   if (!rack.model) return Promise.resolve(false);
   const btn = document.getElementById('cadBtn');
   btn.hidden = false; btn.disabled = true; btn.textContent = 'CAD model: loading…';
-  return new Promise(resolve => glbLoader().load(rack.model.url, gltf => {
+  return getModel(rack.model.url).then(data => glbLoader().parseAsync(data, '')).then(gltf => {
     const root = gltf.scene;
     batchCopies(root);
     root.matrixAutoUpdate = false;
@@ -180,9 +219,8 @@ function loadCad(rack) {
     applyHighlight();
     btn.disabled = false;
     setCad(true);
-    resolve(true);
-  }, ev => cadProgress(rack.model.url, ev),
-  err => { btn.textContent = 'CAD model unavailable'; console.warn(err); resolve(false); }));
+    return true;
+  }).catch(err => { cadFailed.push({ rack, why: err.why || 'file not readable' }); console.warn(rack.model.url, err); return false; });
 }
 const CAD_OPACITY = { duct: 0.12 };      /* rear cooling ducts see-through: the rear channels stay visible */
 /* fittings and pipes hide nothing, so they stay solid: under 100 mm in their second-largest direction */
@@ -1091,8 +1129,8 @@ let TECHNOTES = GUIDE_TECHNOTES;
   resize();
   buildRack(r);
   buildCables();
-  $('cadBtn').onclick = () => setCad(!cad.visible);
-  loadCad(r);
+  $('cadBtn').onclick = () => cadFailed.length ? retryCad() : setCad(!cad.visible);
+  loadCad(r).then(showCadFailure);
   setupFrontSeg(); renderChips(); renderList(); applyHighlight(); bomSetup();
   const counts = {}; r.parts.forEach(p => { counts[p.kind] = (counts[p.kind] || 0) + 1; });
   $('about').innerHTML = `<b>Rack ${esc(r.name)}</b> from <i>${esc(r.source)}</i> (${r.from === 'step' ? 'SolidWorks 3D model' : 'front view, scale 1:' + r.scale}). ${counts.ssc || 0} SSCs, ${counts.acdp || 0} ACDPs, ${counts.msm || 0} MSM, ${counts.jb || 0} junction boxes, ${counts.module || 0} modules; ${state.cables.length} cables.

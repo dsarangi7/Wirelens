@@ -170,6 +170,8 @@ Colours come from the model: SolidWorks STEP files carry only a default lilac, s
 the real finish by part name (black modules, green rails, white device boxes, red E-stop ring with yellow button).
 A project's own part numbers go in its profile: `"colours": [["<name regex>", "#rrggbb"]]`.
 Keep selected-cable glow low: on the light backdrop a strong emissive turns the cable pale.
+Models are downloaded by `getModel` (retries, 20 s silence limit), not by GLTFLoader.load: three.js r160 waits forever when a
+connection drops half-way. A failure shows its reason on the CAD button ("not on the server", "connection lost"); a click retries.
 Call invalidate() for any visible change outside the active animation loop.
 The moving lights (route player, device view) are drawn on their own 2D canvas (`drawLights`), with `tick()` instead of
 `invalidate()`: the rack is not rendered again for them, so they stay smooth without a graphics card. Do not put moving
