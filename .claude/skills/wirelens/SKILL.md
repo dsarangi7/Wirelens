@@ -123,6 +123,8 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Logins: nginx `auth_basic` + a users file outside the repo. Admin service `deploy/admin/wirelens-admin.js` (127.0.0.1,
   nginx passes `X-Remote-User`, admins from its config, writes need `X-Requested-With: wirelens`); `js/admin.js` = Users tab.
   Dev test: `node deploy/admin/wirelens-admin.js <cfg> --dev you@example.com --static .` with a throwaway users file.
+- CI/CD (`deploy/CI-CD.md`): push to Gitea `main` = tests, then live. Project data: `deploy/Push-ProjectData.ps1` -> private
+  Gitea repo `Wirelens-data` -> checked, live. By hand:
 - Server: code by `git pull` (`deploy/Update-Wirelens.ps1`), project data by `deploy/Make-ServerPackage.ps1` -> `dist/` zip ->
   `Update-Wirelens.ps1 -DataZip`. Admin service = Task Scheduler task (SYSTEM), not PM2. Details: `deploy/SERVER.md`.
 - Customer projects never on GitHub Pages (public): company server behind the login only.

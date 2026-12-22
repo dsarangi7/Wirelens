@@ -1,0 +1,38 @@
+# Wirelens project data (CONFIDENTIAL, private repo): check every push, put main live on the AYK server.
+# Written by deploy/Push-ProjectData.ps1 of the Wirelens code repo: change it there, not here.
+name: Project data
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  data:
+    name: Check and deploy
+    runs-on: windows
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Get the data
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          REPO_URL: ${{ gitea.server_url }}/${{ gitea.repository }}.git
+          SHA: ${{ gitea.sha }}
+        run: |
+          if (-not (Test-Path .git)) { git init -q }
+          git -c "http.extraHeader=Authorization: token $env:TOKEN" fetch -q --depth 1 "$env:REPO_URL" "$env:SHA"
+          if ($LASTEXITCODE -ne 0) { throw "git fetch failed" }
+          git checkout -q --force FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "git checkout failed" }
+          git log -1 --oneline
+      - name: Check the racks
+        run: |
+          node C:\apps\Wirelens\tools\check-data.js projects
+          if ($LASTEXITCODE -ne 0) { throw "The project data is not complete: nothing was deployed" }
+      - name: Update the live project data
+        if: gitea.ref == 'refs/heads/main'
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\apps\Wirelens\deploy\deploy-server.ps1 -DataFrom "$PWD\projects"
+          if ($LASTEXITCODE -ne 0) { throw "Deploy failed: see the lines above" }

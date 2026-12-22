@@ -10,42 +10,49 @@
 #>
 param(
   [string]$ServerUrl = 'http://<server>',
-  [string]$Out
+  [string]$Out,
+  [string]$Projects,      # the projects folder (default: this clone's)
+  [string]$DataDir        # only write the data (projects\, without offline copies) into this folder: used by Push-ProjectData.ps1
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $Projects) { $Projects = Join-Path $root 'projects' }
+$dataRoot = Split-Path (Resolve-Path $Projects).Path -Parent      # rack urls start with projects/
 if (-not $Out) { $Out = Join-Path $root 'dist' }
 $stage = Join-Path $Out 'stage'
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Force (Join-Path $stage 'data\projects') | Out-Null
+$data = if ($DataDir) { $DataDir } else { Join-Path $stage 'data' }
+if ($DataDir) { if (Test-Path (Join-Path $data 'projects')) { Remove-Item (Join-Path $data 'projects') -Recurse -Force } }
+elseif (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $data 'projects') | Out-Null
 
 # project data: the picker list + every rack file it points to, plus its model (.glb) and parts list
-$list = Get-Content (Join-Path $root 'projects\racks.local.json') -Raw | ConvertFrom-Json
-Copy-Item (Join-Path $root 'projects\racks.local.json') (Join-Path $stage 'data\projects')
+$list = Get-Content (Join-Path $dataRoot 'projects\racks.local.json') -Raw | ConvertFrom-Json
+Copy-Item (Join-Path $dataRoot 'projects\racks.local.json') (Join-Path $data 'projects')
 $files = New-Object System.Collections.Generic.HashSet[string]
 foreach ($r in $list) {
   $rel = $r.url -replace '/', '\'
   $dir = Split-Path $rel -Parent
-  Get-ChildItem (Join-Path $root $dir) -File | Where-Object { $_.Extension -in '.json', '.glb' } |
+  Get-ChildItem (Join-Path $dataRoot $dir) -File | Where-Object { $_.Extension -in '.json', '.glb' } |
     ForEach-Object { [void]$files.Add((Join-Path $dir $_.Name)) }
 }
 foreach ($f in $files) {
-  $dst = Join-Path $stage ('data\' + $f)
+  $dst = Join-Path $data $f
   New-Item -ItemType Directory -Force (Split-Path $dst -Parent) | Out-Null
-  Copy-Item (Join-Path $root $f) $dst
+  Copy-Item (Join-Path $dataRoot $f) $dst
 }
 # server-side tools kept with the project data (e.g. the harness BOM generator the admin service runs for the BOM tab):
 # projects\server-tools.txt lists folders under projects\, one per line; their .js files go in the package.
 # nginx serves nothing under projects\<folder>\ except cad\, so they stay private.
-$toolList = Join-Path $root 'projects\server-tools.txt'
+$toolList = Join-Path $dataRoot 'projects\server-tools.txt'
 if (Test-Path $toolList) {
   foreach ($d in (Get-Content $toolList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })) {
-    $srcDir = Join-Path $root ('projects\' + $d)
+    $srcDir = Join-Path $dataRoot ('projects\' + $d)
     if (-not (Test-Path $srcDir)) { throw "server-tools.txt: no folder projects\$d" }
-    $dstDir = Join-Path $stage ('data\projects\' + $d); New-Item -ItemType Directory -Force $dstDir | Out-Null
+    $dstDir = Join-Path $data ('projects\' + $d); New-Item -ItemType Directory -Force $dstDir | Out-Null
     Get-ChildItem $srcDir -File -Filter *.js | ForEach-Object { Copy-Item $_.FullName $dstDir; [void]$files.Add('projects\' + $d + '\' + $_.Name) }
   }
 }
+if ($DataDir) { Write-Host "Data: $($files.Count) files in $data"; return }
 # offline copies (home page "Download for offline use"): one zip per project + one with everything, and offline.json
 $offTools = Join-Path $root 'tools\offline'
 if (-not (Test-Path (Join-Path $offTools 'node_modules\esbuild'))) { Push-Location $offTools; npm install --no-audit --no-fund; Pop-Location }

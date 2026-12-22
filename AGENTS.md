@@ -54,7 +54,7 @@ projects/                LOCAL ONLY, git-ignored: confidential projects (rules, 
 projects/racks.local.json  local rack entries {id, label, url, project, group, title, desc} for confidential racks
                          (published ones in assets/guide/racks.json; project/group/title/desc drive the home page and rail)
 docs/wiring-guide-3d.md  routing rules, assumptions
-.github/workflows/pages.yml  tests + GitHub Pages deploy;  .gitea/workflows/deploy.yml  company IIS deploy
+.github/workflows/pages.yml  tests + GitHub Pages deploy;  .gitea/workflows/ci-cd.yml  tests + deploy to the company server (deploy/CI-CD.md)
 ```
 
 ## Frame and units
@@ -122,7 +122,9 @@ Keep data loading through `fetch()` and update `offlineHtml()` when the script t
 ## Production server (details: `deploy/SERVER.md`, and the `ayk-server-deploy` skill if you have it)
 - Windows server, the existing nginx serves the site as static files from a git clone; code comes from the company Gitea
   with `git pull` (`deploy/Update-Wirelens.ps1`). No nginx reload for code updates.
-- Confidential project data (`projects/`) never goes through git: `deploy/Make-ServerPackage.ps1` zips `racks.local.json` and
+- CI/CD (`deploy/CI-CD.md`): a push to Gitea `main` tests and puts the code live; `deploy/Push-ProjectData.ps1` sends the project
+  data to the private Gitea repo `Wirelens-data`, which checks it and puts it live. **A push to `main` is a production deploy.**
+- Confidential project data (`projects/`) never goes into this repo (it is on public GitHub). By hand, without CI/CD: `deploy/Make-ServerPackage.ps1` zips `racks.local.json` and
   each listed rack's `.json` / `.glb` into `dist/` (git-ignored); on the server `Update-Wirelens.ps1 -DataZip <zip>` mirrors it in.
 - The admin service runs as a Task Scheduler task (SYSTEM, at startup, restart on failure), not PM2: PM2 on that server is
   resurrected as SYSTEM, so an Administrator PM2 list would not survive a reboot. `Update-Wirelens.ps1` restarts the task.
