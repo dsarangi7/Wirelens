@@ -203,6 +203,10 @@ the real finish by part name (black modules, green rails, white device boxes, re
 A project's own part numbers go in its profile: `"colours": [["<name regex>", "#rrggbb"]]`.
 Keep selected-cable glow low: on the light backdrop a strong emissive turns the cable pale.
 Call invalidate() for any visible change outside the active animation loop.
+The moving lights (route player, device view) are drawn on their own 2D canvas (`drawLights`), with `tick()` instead of
+`invalidate()`: the rack is not rendered again for them, so they stay smooth without a graphics card. Do not put moving
+objects back into the 3D scene. They also run with "reduced motion" (only the camera flight is skipped). `noGpu`
+(software rendering) shows the #noGpu note, lowers the resolution and skips the flights.
 CAD layer roots keep their names and transforms. Children share identical geometry
 by translation. Retain COLOR_0, surface normals, rear duct opacity and ghosting.
 The engine reads rack.templates (kind to sibling GLB URL) and instances centred

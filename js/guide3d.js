@@ -12,8 +12,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { finish, placement } from './finish.js';
 
-let ready = false, framePending = false;
-function invalidate() {
+let ready = false, framePending = false, redraw = true;
+/* invalidate(): the rack, the camera or a label changed, draw it all. tick(): only the lights on the cables move. */
+function invalidate() { redraw = true; tick(); }
+function tick() {
   if (!ready || framePending) return;
   framePending = true;
   requestAnimationFrame(loop);
@@ -35,17 +37,27 @@ const pickables = [];
 
 /* ---------------- scene ---------------- */
 const host = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+/* no graphics card in use (acceleration switched off in the browser, some remote desktops): one frame takes seconds */
+const noGpu = (() => {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|basic render|llvmpipe|software/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+})();
+renderer.setPixelRatio(noGpu ? 0.75 : Math.min(devicePixelRatio, 2));
+if ($('noGpu')) { $('noGpu').hidden = !noGpu; $('noGpu').querySelector('button').onclick = () => { $('noGpu').hidden = true; }; }
 renderer.setClearColor(0x000000, 0);
 host.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.domElement.style.position = 'absolute';
 labels.domElement.style.inset = '0';
 labels.domElement.style.pointerEvents = 'none';
+/* The moving lights have their own layer: the rack is not drawn again for them, so they run smoothly on any PC. */
+const lightLayer = document.createElement('canvas'), pen = lightLayer.getContext('2d'), lightScale = Math.min(devicePixelRatio, 2);
+lightLayer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+host.appendChild(lightLayer);
 host.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
@@ -71,6 +83,7 @@ function resize() {
   invalidate();
   const w = host.clientWidth, h = host.clientHeight;
   renderer.setSize(w, h); labels.setSize(w, h);
+  lightLayer.width = Math.round(w * lightScale); lightLayer.height = Math.round(h * lightScale);
   camera.aspect = w / Math.max(h, 1);
   /* keep the subject clear of the info card (desktop: card on the right) */
   const card = document.getElementById('card');
@@ -442,13 +455,23 @@ function buildCables() {
 }
 
 /* ---------------- highlight + player ---------------- */
-const spark = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-spark.visible = false; scene.add(spark);
-/* dark rim: the white light stays visible on white boxes and the light backdrop */
-const RIM = new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide });
-const rim = m => { const r = new THREE.Mesh(m.geometry, RIM); r.scale.setScalar(1.35); m.add(r); return m; };
-rim(spark);
-const glow = new THREE.PointLight(0x9fd3ff, 0.25, 0.35); spark.add(glow);
+const spark = new THREE.Vector3();
+let lit = false;
+/* white dot with a dark rim (visible on white boxes and the light backdrop); lights = [[position, radius in metres], ...] */
+function drawLights(lights) {
+  if (!lights.length && !lit) return;
+  lit = lights.length > 0;
+  const k = lightScale, w = lightLayer.width / k, h = lightLayer.height / k, p = new THREE.Vector3();
+  pen.setTransform(k, 0, 0, k, 0, 0); pen.clearRect(0, 0, w, h);
+  for (const [pos, radius] of lights) {
+    const depth = -p.copy(pos).applyMatrix4(camera.matrixWorldInverse).z;
+    if (depth < camera.near) continue;
+    p.applyMatrix4(camera.projectionMatrix);
+    const x = (p.x + 1) / 2 * w, y = (1 - p.y) / 2 * h, r = Math.max(3.5, radius * camera.projectionMatrix.elements[5] * h / 2 / depth);
+    pen.fillStyle = '#0b1220'; pen.beginPath(); pen.arc(x, y, r * 1.35, 0, Math.PI * 2); pen.fill();
+    pen.fillStyle = '#fff'; pen.beginPath(); pen.arc(x, y, r, 0, Math.PI * 2); pen.fill();
+  }
+}
 
 function applyHighlight() {
   invalidate();
@@ -497,7 +520,7 @@ let sparkT = 0;
 function selectCable(id, opts) {
   const c = state.cables.find(x => x.id === id);
   state.back = c && opts && opts.back ? opts.back : null;   /* opened from a device view / kit: the card offers the way back */
-  if (state.group) { state.group = null; runs.length = 0; runPool.forEach(m => { m.visible = false; }); }
+  if (state.group) { state.group = null; runs.length = 0; }
   state.sel = c || null; state.step = 0; sparkT = 0;
   if (c) setDrawer(false);
   renderCard(); renderList(); applyHighlight();
@@ -524,7 +547,7 @@ let sparkHold = 0;      /* seconds the spark rests at the end before the next st
 function play(on) {
   state.playing = on;
   if (on) sparkHold = 0;
-  renderCard();
+  renderCard(); tick();
 }
 function sparkDone() {  /* spark reached the end of the current piece */
   if (!state.playing || !state.sel) return;
@@ -537,7 +560,7 @@ function sparkDone() {  /* spark reached the end of the current piece */
 let tween = null;
 function flyTo(pos, target, ms) {
   invalidate();
-  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms: reduceMotion ? 1 : (ms || 900) };
+  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms: reduceMotion || noGpu ? 1 : (ms || 900) };
 }
 function focusLeg(i, wide) {
   const legs = state.routes.get(state.sel.id);
@@ -774,7 +797,7 @@ function renderCard() {
   if (wasHidden) resize();
 }
 function renderPortCard(u) {
-  play(false); state.sel = null; state.back = null; state.group = null; runs.length = 0; runPool.forEach(m => { m.visible = false; }); applyHighlight(); renderList();
+  play(false); state.sel = null; state.back = null; state.group = null; runs.length = 0; applyHighlight(); renderList();
   const using = state.cables.filter(c => (c.from.dev === u.dev && c.from.port === u.port) || (c.to.dev === u.dev && c.to.port === u.port));
   const note = GUIDE_PORT_NOTES[u.kind + '.' + u.port] || (u.kind === 'msm' && /^SSC\dB$/.test(u.port) ? GUIDE_PORT_NOTES['msm.SSCxB'] : '');
   const conn = GUIDE_CONNECTORS[u.conn];
@@ -853,20 +876,15 @@ function focusGroup(g) {
 }
 /* lights running along every cable of the group at once (outward from the device in the device view) */
 const runs = [];
-const runMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const runGeo = new THREE.SphereGeometry(0.009, 12, 10);
-const runPool = [];
 function buildRuns() {
   runs.length = 0;
-  runPool.forEach(m => { m.visible = false; });
   if (!state.group) return;
-  state.group.ids.forEach((id, i) => {
+  state.group.ids.forEach(id => {
     let curves = cableMeshes.get(id).filter(e => !e.leg.customer).map(e => e.curve);
     if (!curves.length) return;
     const rev = state.group.ends.get(id) === 'to';
     const lens = curves.map(c => c.getLength());
-    if (!runPool[i]) { runPool[i] = rim(new THREE.Mesh(runGeo, runMat)); scene.add(runPool[i]); }
-    runs.push({ mesh: runPool[i], curves, lens, total: lens.reduce((a, b) => a + b, 0), rev, t: 0 });
+    runs.push({ pos: new THREE.Vector3(), curves, lens, total: lens.reduce((a, b) => a + b, 0), rev, t: 0 });
   });
 }
 function stepRuns(dt) {
@@ -874,8 +892,7 @@ function stepRuns(dt) {
     r.t = (r.t + dt * SPEEDS[speed] * 1.6) % (r.total + 0.25);   /* a short rest at the end */
     let d = Math.min(r.t, r.total); if (r.rev) d = r.total - d;
     let k = 0; while (k < r.curves.length - 1 && d > r.lens[k]) { d -= r.lens[k]; k++; }
-    r.mesh.position.copy(r.curves[k].getPointAt(Math.max(0, Math.min(1, d / Math.max(r.lens[k], 1e-6)))));
-    r.mesh.visible = true;
+    r.pos.copy(r.curves[k].getPointAt(Math.max(0, Math.min(1, d / Math.max(r.lens[k], 1e-6)))));
   }
 }
 function groupRows(g) {
@@ -1010,27 +1027,33 @@ function loop() {
     const k = Math.min(1, (performance.now() - tween.start) / tween.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.t0, tween.t1, e);
     if (k >= 1) tween = null;
+    redraw = true;
   }
   controls.update();
-  if (tween || state.sel || (state.group && !reduceMotion && runs.length)) invalidate();
-  /* labels appear only when the camera looks at the side they face (within ~65 deg), fading in */
-  for (const o of sideLabels) {
-    const v = camera.position.clone().sub(o.position).normalize(), d = v.dot(o.userData.normal);
-    o.visible = d > 0.42;
-    if (o.visible) o.element.style.opacity = String(Math.min(1, (d - 0.42) / 0.2));
-  }
+  const lights = [];
   if (state.sel) {
     const e = cableMeshes.get(state.sel.id)[state.step];
     if (e) {
-      /* once per step: wait for the camera, run to the end, rest briefly, then (if playing) next step */
-      if (sparkT < 1) { if (!tween) sparkT = reduceMotion ? 1 : Math.min(1, sparkT + dt * SPEEDS[speed] / Math.max(0.05, e.curve.getLength())); }
-      else if ((sparkHold += dt) > (reduceMotion ? 1.5 : 0.5)) { sparkHold = 0; sparkDone(); }
-      spark.position.copy(e.curve.getPointAt(Math.min(1, sparkT))); spark.visible = true;
-      e.mat.emissiveIntensity = 0.25 + 0.2 * Math.sin(performance.now() / 180);
+      /* once per step: wait for the camera, run to the end, rest briefly, then (if playing) next step.
+         The light shows the way, so it also runs with "reduced motion"; only the camera flight is skipped then. */
+      if (sparkT < 1) { if (!tween) sparkT = Math.min(1, sparkT + dt * SPEEDS[speed] / Math.max(0.05, e.curve.getLength())); }
+      else if (state.playing && (sparkHold += dt) > 0.5) { sparkHold = 0; sparkDone(); }
+      lights.push([spark.copy(e.curve.getPointAt(Math.min(1, sparkT))), 0.011]);
     }
-  } else spark.visible = false;
-  if (state.group && !reduceMotion) stepRuns(dt);
-  renderer.render(scene, camera); labels.render(scene, camera);
+  }
+  if (state.group) { stepRuns(dt); for (const r of runs) lights.push([r.pos, 0.009]); }
+  if (tween) invalidate(); else if ((state.sel && (sparkT < 1 || state.playing)) || (state.group && runs.length)) tick();
+  if (redraw) {
+    redraw = false;
+    /* labels appear only when the camera looks at the side they face (within ~65 deg), fading in */
+    for (const o of sideLabels) {
+      const v = camera.position.clone().sub(o.position).normalize(), d = v.dot(o.userData.normal);
+      o.visible = d > 0.42;
+      if (o.visible) o.element.style.opacity = String(Math.min(1, (d - 0.42) / 0.2));
+    }
+    renderer.render(scene, camera); labels.render(scene, camera);
+  }
+  drawLights(lights);
 }
 
 /* rack list, home dashboard and rail: js/racks.js (assets/guide/racks.json + projects/racks.local.json) */
