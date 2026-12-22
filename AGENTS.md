@@ -97,7 +97,7 @@ precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `a
   10 min per rack; routes `bom/status`, `bom?rack=`, `bom/xlsx?rack=` (`fresh=1` re-makes it), any signed-in user. The
   generator, its harness families and part numbers are confidential project data in `projects/<folder>/` (git-ignored),
   shipped by `Make-ServerPackage.ps1` from the folders listed in `projects/server-tools.txt` (.js files only; nginx hides
-  `projects/<folder>/` except `cad/`). View JSON: {project, catalog{items, at}, racks:[{id, label, lines:[{status Old|New|Suggested (picked by length only: shown yellow "check"); optional route, delta, near, drawing with top-level by:"length" = the Wirelens length picked the part, the drawing number is a cross-check,
+  `projects/<folder>/` except `cad/`). View JSON: {project, catalog{items, at}, racks:[{id, label, lines:[{status Old|New|Suggested (picked by length only: shown yellow "check"); optional inline, pdf, skipped, route, delta, near, drawing with top-level by:"length" = the Wirelens length picked the part, the drawing number is a cross-check,
   pn, en, cn, len, qty, where[], ids[], result, kids[[pn, name, qty]]}]}]}; a line of the open rack lights its cables (kit group).
   Why type by default: on real projects each front harness often has its own number, so "by number" gives ×1 everywhere.
 
