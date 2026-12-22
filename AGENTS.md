@@ -8,13 +8,14 @@ If `projects/*/AGENTS.md` exists locally, read it too: it holds the confidential
 Wirelens is an interactive 3D customer wiring guide for AYK battery racks. The user picks a cable, it lights up,
 and **Play route** walks it step by step along the AYK technote rules to its port, holder or panel.
 Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router, pure, Node-testable) +
-`js/guide3d.js` (three.js 0.160.0 scene, loaded from jsDelivr via importmap).
+`js/guide3d.js` (three.js 0.160.0 scene, from `js/lib/three-0.160.0/` via importmap; no CDN: it was slow in China).
 
 ## Run and test
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
 node tests/guide.test.js                           # must stay green (73+ checks)
 node tests/admin.test.js                           # admin service (users file editor, BOM routes), 13 checks
+node tests/shrink-glb.test.js                      # model compression + local three.js files
 node tests/offline.test.js                         # offline copy builder + runtime (pack check needs npm install in tools/offline)
 ```
 Confidential project racks also have their own tests (see the project's AGENTS.md); run them before you finish.
@@ -45,6 +46,7 @@ assets/guide/            published racks: <id>.json, <id>.glb, racks.json (picke
 tools/step-to-guide.py   SolidWorks STEP -> <id>.glb + <id>.parts.json (cascadio, trimesh, fast-simplification, scipy);
                          --profile, --axes, --mirror-x (see below), --keep, --front-ports, --hull
 tools/make-guide-rack.js rack JSON from a DXF, or from parts.json with --step (S10195 family)
+tools/shrink-glb.js      compress rack GLBs in place, about 5x (meshopt, no visible change): run after every step-to-guide.py build
 tools/make-offline.js    offline copies (zip, opens from disk without internet); tools/offline: runtime.js + npm packages
 tests/guide.test.js      engine tests;  tests/admin.test.js  admin service tests
 deploy/                  production server: Update-Wirelens.ps1, Make-ServerPackage.ps1, SERVER.md, nginx-wirelens.conf,
@@ -158,3 +160,69 @@ Keep data loading through `fetch()` and update `offlineHtml()` when the script t
 4. Rebuild, run every test suite, then check in the browser (rear, front, simplified, one cable per category).
 5. Write what you learned into the project README / AGENTS.md so the next agent can continue, and update THIS file and
    `skills/wirelens/SKILL.md` when the app, tools or deployment change (they fell 8 commits behind once).
+
+## Real view (15 December 2026)
+
+The viewer uses sRGB, ACES at exposure 0.94 and a PMREM room, with the lights and light backdrop of Rack Studio
+(`#view` in index.html), so a rack looks the same in both tools. Surfaces are matt (`js/finish.js`: metalness 0.16,
+roughness 0.64); shinier or brushed values made the racks look like mirrors (owner, Dec 2026).
+Colours come from the model: SolidWorks STEP files carry only a default lilac, so `COLOURS` in step-to-guide.py sets
+the real finish by part name (black modules, green rails, white device boxes, red E-stop ring with yellow button).
+A project's own part numbers go in its profile: `"colours": [["<name regex>", "#rrggbb"]]`.
+Keep selected-cable glow low: on the light backdrop a strong emissive turns the cable pale.
+Call invalidate() for any visible change outside the active animation loop.
+CAD layer roots keep their names and transforms. Children share identical geometry
+by translation. Retain COLOR_0, surface normals, rear duct opacity and ghosting.
+The engine reads rack.templates (kind to sibling GLB URL) and instances centred
+unit casings on measured boxes. Missing templates leave the old boxes visible.
+Socket, click and route geometry is independent of template geometry.
+
+Use a persistent venv with cascadio, trimesh, fast-simplification, scipy and numpy.
+Build in a staging folder. Compare original layer bounds and names, then copy
+only the rack GLB and its kind GLBs into the rack directory for visual updates.
+Keep the original measured parts and routing JSON. Run register-templates after
+each JSON rebuild, including composite banks. Offline packs discover the URLs there.
+
+```powershell
+python -I tools/step-to-guide.py "<STEP>" s10195-r1 projects/s10195/realism/stage
+# After checking and copying the demo GLBs into assets/guide
+node tools/register-templates.js assets/guide/s10195-r1.json
+node tools/register-templates.js assets/guide/s10195.json assets/guide/s10195-r1.glb
+node tests/finish.test.mjs
+```
+
+For other families preserve the profile, axes, mirror and front socket flags.
+Defaults are per layer. A profile budget object overrides them, then CLI
+`--budget module=4000,frame=1000,conn=350` overrides individual values.
+Legacy --face-cap sets a uniform base. --keep bypasses reduction on named layers.
+Only the reduction copy is welded. Aggression rises 2, 4, 6, 8 until a part is near its budget, never past 2 mm.
+Normals split at folds over 30 degrees (`crease_mesh`): plain averages smear flat sheet metal.
+`--raw <file.glb>` keeps the slow STEP conversion, so a rebuild with new colours or budgets takes seconds.
+--hull is an optional last resort for oversized misc or connector parts.
+
+## Claude handoff (15 December 2026)
+
+Continue the Real view work in this same checkout. At handoff HEAD was
+`c7a272a` and the changes were uncommitted. Run `git status --short` first.
+A fresh clone or a tracked diff alone will miss the new files.
+
+- Review `js/finish.js` alongside `js/guide3d.js` for rendering and placement.
+- The demo rack GLB and both demo JSON files are already updated. Keep the five
+  untracked `assets/guide/s10195-r1-*.glb` templates with them. The converter
+  changes, new `tools/register-templates.js` and `tests/finish.test.mjs` belong
+  to the same change. Consult local project notes for private rebuilds.
+- Handoff verification passed for guide (73), admin (11), offline (5),
+  finish surface and placement checks, and all six local project test suites.
+- Browser check done by Claude (15 Dec): `?rack=s10195-r1` front/rear in CAD and simplified views, composite
+  `?rack=s10195`, socket alignment, device picking (click and `#dev=`), ghosting and Play route (runs to the
+  last step with on-demand rendering). No console errors. The offline demo pack carries the five templates.
+- Fixed then: each template was ONE CAD body (the biggest in its layer), e.g. an SSC cover open at the bottom,
+  stretched over the whole device box, so SSC / MSM / ACDP looked hollow. `step-to-guide.py` now groups a
+  layer's bodies into devices by touching boxes, takes the biggest device and puts every non-structural body
+  inside its box (casing, covers, plates, sockets, E-stop) into `<name>-<kind>.glb`. Check: each template side
+  is open or closed exactly as the same device in the rack GLB (SSC: rear open in both). The rack GLB itself
+  is unchanged (same nodes, transforms, geometry). Staging: `projects/s10195/realism/stage2`.
+- `tests/finish.test.mjs` now runs in both CI workflows.
+- Not done yet: the confidential project racks (projects/*) still use their old GLBs and have no templates.
+  Rebuild each in a staging folder with its own profile / axes / mirror / front-port flags (project AGENTS.md),
+  compare layer names and bounds, then copy and run register-templates (banks too). Ask the owner first.

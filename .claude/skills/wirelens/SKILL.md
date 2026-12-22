@@ -11,7 +11,10 @@ Test: `node tests/guide.test.js` (73 checks) and `node tests/admin.test.js` (11)
 
 ## Conventions
 - Pure front end, no build. Classic script `js/guide-data.js` (globals, `module.exports` for Node) loads before the ES module `js/guide3d.js`.
-- three.js **0.160.0** via importmap from jsDelivr: OrbitControls, CSS2DRenderer, GLTFLoader.
+- three.js **0.160.0** in `js/lib/three-0.160.0/` via importmap (no CDN: slow in China): OrbitControls, CSS2DRenderer, GLTFLoader, meshopt decoder.
+- Loading speed: after every GLB build run `node tools/shrink-glb.js <file.glb>` (meshopt, about 5x smaller, same triangles; skips
+  compressed files; `npm install` in `tools/offline` first). `batchCopies` in guide3d.js draws repeated parts as instances;
+  `layerOf` turns `duct_2_14` into `duct` (opacity per layer). Data deploys keep the date of unchanged files, so browsers keep them.
 - Engine code (guide-data.js) is deterministic, pure and in **mm**. The scene is in metres (`MM = 0.001`).
 - English-only UI. Commit only when the user asks.
 - Frame: x to the right **seen from the front**, y up, z = 0 at the module front faces, negative towards the rear. The AYK SolidWorks frame already matches this, so the GLB matrix is the identity.
@@ -161,21 +164,21 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Inline CSS: check the braces balance after editing. A stray `}` dropped `aside { min-height: 0 }`; long harness lists then
   stretched the page and broke the 3D view and the mouse.
 - CSS2DRenderer sets a z-index on each label, so `#view` needs `z-index: 0` or the labels cover the info card.
-- The CAD fades (`cadGhost`) while a cable is selected. The duct layer is always at 0.12 opacity.
-- Use flat shading for the CAD (the GLB has no normals).
+- The CAD fades (`cadGhost`) while a cable is selected. Ducts are always at 0.12 opacity; slim fittings and pipes (< 100 mm) are solid.
+- Keep the GLB normals and vertex colours. See Real view below.
 - `camera.setViewOffset` keeps the subject clear of the card.
 - Must be served over http (it fetches JSON and GLB).
 
 ## Other rack families and confidential projects
-`python -I tools/step-to-guide.py --profile <project>/step-profile.json --axes yzx --face-cap 300 --hull <STEP> <id> <out_dir>`
-- `--profile <file.json>`: `{"drop": "<extra regex>", "layers": [[layer, [name regexes], "#colour"], ...]}` for racks whose part numbers differ.
+`python -I tools/step-to-guide.py --profile <project>/step-profile.json --axes yzx <STEP> <id> <out_dir>`
+- `--profile <file.json>`: `{"drop": "<extra regex>", "layers": [[layer, [name regexes]], ...], "colours": [[name regex, "#rrggbb"], ...]}` for racks whose part numbers differ.
   Keep a confidential project's profile in its git-ignored folder, never in `tools/`.
 - `--mirror-x module,ssc,acdp,jb`: the built rack is the CAD's mirror image (control box moved to the other end after the CAD).
   Flips left-right; parts of those layers, and parts inside them, keep their own handedness (only move), so sockets keep their
   real order. Frame, ducts, trunk and panel stay mirrored. Shifts so x, y start at 0 and z = 0 at the module fronts.
 - `--axes`: when the STEP frame is not the guide frame. `yzx`: x = depth, y = along, z = up. `-zyx`: y = up, z = along, x = depth.
   The model is then shifted so x, y start at 0 and z = 0 at the module front faces.
-- `--hull` (needs scipy): convex hull for parts still > 3x the face cap after decimation (connectors, fasteners): about 19 MB -> 8 MB.
+- See Real view below for the limited hull fallback.
 - **Confidential projects live in `projects/<name>/` (git-ignored; the GitHub repo is public).** No project names, part numbers or
   banks in committed files. The viewer lists them through `projects/racks.local.json` [{id, label, url}] (git-ignored);
   the public picker only reads `assets/guide/racks.json`.
@@ -189,3 +192,44 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 ## Other agents
 `AGENTS.md` (root) is the shared guide for Cursor/Grok, ChatGPT/Codex and Gemini; `skills/wirelens/SKILL.md` is a copy of this file.
 Keep both in sync after editing (`Copy-Item .claude/skills/wirelens/SKILL.md skills/wirelens/SKILL.md`).
+
+## Real view (15 December 2026)
+
+The viewer uses sRGB, ACES at exposure 0.94 and a PMREM room, with the lights and light backdrop of Rack Studio
+(`#view` in index.html), so a rack looks the same in both tools. Surfaces are matt (`js/finish.js`: metalness 0.16,
+roughness 0.64); shinier or brushed values made the racks look like mirrors (owner, Dec 2026).
+Colours come from the model: SolidWorks STEP files carry only a default lilac, so `COLOURS` in step-to-guide.py sets
+the real finish by part name (black modules, green rails, white device boxes, red E-stop ring with yellow button).
+A project's own part numbers go in its profile: `"colours": [["<name regex>", "#rrggbb"]]`.
+Keep selected-cable glow low: on the light backdrop a strong emissive turns the cable pale.
+Call invalidate() for any visible change outside the active animation loop.
+CAD layer roots keep their names and transforms. Children share identical geometry
+by translation. Retain COLOR_0, surface normals, rear duct opacity and ghosting.
+The engine reads rack.templates (kind to sibling GLB URL) and instances centred
+unit casings on measured boxes. Missing templates leave the old boxes visible.
+A template is one whole device (all non-structural bodies inside the biggest device box of that layer),
+not one CAD body: a single body is usually an open sheet-metal piece and looks hollow when stretched.
+Socket, click and route geometry is independent of template geometry.
+
+Use a persistent venv with cascadio, trimesh, fast-simplification, scipy and numpy.
+Build in a staging folder. Compare original layer bounds and names, then copy
+only the rack GLB and its kind GLBs into the rack directory for visual updates.
+Keep the original measured parts and routing JSON. Run register-templates after
+each JSON rebuild, including composite banks. Offline packs discover the URLs there.
+
+```powershell
+python -I tools/step-to-guide.py "<STEP>" s10195-r1 projects/s10195/realism/stage
+# After checking and copying the demo GLBs into assets/guide
+node tools/register-templates.js assets/guide/s10195-r1.json
+node tools/register-templates.js assets/guide/s10195.json assets/guide/s10195-r1.glb
+node tests/finish.test.mjs
+```
+
+For other families preserve the profile, axes, mirror and front socket flags.
+Defaults are per layer. A profile budget object overrides them, then CLI
+`--budget module=4000,frame=1000,conn=350` overrides individual values.
+Legacy --face-cap sets a uniform base. --keep bypasses reduction on named layers.
+Only the reduction copy is welded. Aggression rises 2, 4, 6, 8 until a part is near its budget, never past 2 mm.
+Normals split at folds over 30 degrees (`crease_mesh`): plain averages smear flat sheet metal.
+`--raw <file.glb>` keeps the slow STEP conversion, so a rebuild with new colours or budgets takes seconds.
+--hull is an optional last resort for oversized misc or connector parts.

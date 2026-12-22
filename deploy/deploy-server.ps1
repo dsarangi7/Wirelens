@@ -30,6 +30,16 @@ if ($DataFrom) {
   node (Join-Path $Path 'tools\check-data.js') $DataFrom
   if ($LASTEXITCODE -ne 0) { Fail 'The project data is not complete. Nothing changed.' }
   Write-Host "2/4 copying it to $projects" -ForegroundColor Cyan
+  # An unchanged file keeps its date on the site: browsers then keep their copy of the big models after an update
+  # (the job's checkout gives every file a new date, and nginx builds the ETag from date and size).
+  $src = (Resolve-Path $DataFrom).Path.TrimEnd('\'); $same = 0
+  foreach ($f in Get-ChildItem $src -Recurse -File) {
+    $live = Join-Path $projects $f.FullName.Substring($src.Length + 1)
+    if (-not (Test-Path -LiteralPath $live)) { continue }
+    $old = Get-Item -LiteralPath $live
+    if ($old.Length -eq $f.Length -and (Get-FileHash -LiteralPath $live).Hash -eq (Get-FileHash -LiteralPath $f.FullName).Hash) { $f.LastWriteTimeUtc = $old.LastWriteTimeUtc; $same++ }
+  }
+  Write-Host "   $same files unchanged"
   # /XF: the offline copies are made here, they are not part of the data
   robocopy $DataFrom $projects /MIR /XF Wirelens-offline-*.zip offline.json /R:3 /W:2 /NFL /NDL /NJH /NP | Out-Host
   if ($LASTEXITCODE -ge 8) { Fail "Copying the project data failed (robocopy $LASTEXITCODE): run the job again." }

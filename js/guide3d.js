@@ -6,6 +6,18 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { finish, placement } from './finish.js';
+
+let ready = false, framePending = false;
+function invalidate() {
+  if (!ready || framePending) return;
+  framePending = true;
+  requestAnimationFrame(loop);
+}
 
 const MM = 0.001;
 const RACK = new URLSearchParams(location.search).get('rack');   /* none: home dashboard (js/racks.js) */
@@ -23,9 +35,12 @@ const pickables = [];
 
 /* ---------------- scene ---------------- */
 const host = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.94;
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setClearColor(0x0a1122);
+renderer.setClearColor(0x000000, 0);
 host.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.domElement.style.position = 'absolute';
@@ -34,16 +49,26 @@ labels.domElement.style.pointerEvents = 'none';
 host.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2238, 1.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-3, 6, -4); scene.add(sun);
-const sun2 = new THREE.DirectionalLight(0xffffff, 0.7); sun2.position.set(4, 3, 5); scene.add(sun2);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const room = new RoomEnvironment();
+scene.environment = pmrem.fromScene(room, 0.04).texture;
+room.dispose();
+pmrem.dispose();
+/* same light and backdrop as Rack Studio, so a rack looks the same in both tools (backdrop: #view in index.html) */
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a96a3, 0.9));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.6); keyLight.position.set(4, 6, 8); scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0xe7efff, 1.35); fillLight.position.set(-4, 5, -8); scene.add(fillLight);
+const floor = new THREE.GridHelper(40, 80, 0xb9c3ce, 0xd9dee5);
+floor.material.transparent = true; floor.material.opacity = 0.18; floor.material.depthWrite = false; floor.position.y = -0.002; scene.add(floor);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 100);
 const controls = new OrbitControls(camera, renderer.domElement);
+controls.addEventListener('change', invalidate);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 
 function resize() {
+  invalidate();
   const w = host.clientWidth, h = host.clientHeight;
   renderer.setSize(w, h); labels.setSize(w, h);
   camera.aspect = w / Math.max(h, 1);
@@ -61,14 +86,14 @@ const v3 = (p) => new THREE.Vector3(p[0] * MM, p[1] * MM, p[2] * MM);
 
 /* ---------------- rack geometry ---------------- */
 const MAT = {
-  module: new THREE.MeshStandardMaterial({ color: 0x8f9bad, metalness: 0.2, roughness: 0.7 }),
-  ssc: new THREE.MeshStandardMaterial({ color: 0x3d5a80, metalness: 0.25, roughness: 0.6 }),
-  msm: new THREE.MeshStandardMaterial({ color: 0x2c3e66, metalness: 0.25, roughness: 0.6 }),
-  acdp: new THREE.MeshStandardMaterial({ color: 0x4b5d73, metalness: 0.25, roughness: 0.6 }),
-  jb: new THREE.MeshStandardMaterial({ color: 0x5b6b7f, metalness: 0.3, roughness: 0.6 }),
-  frame: new THREE.MeshStandardMaterial({ color: 0x4a5568, metalness: 0.6, roughness: 0.45 }),
-  bracket: new THREE.MeshStandardMaterial({ color: 0x9aa7b8, metalness: 0.7, roughness: 0.35 }),
-  panel: new THREE.MeshStandardMaterial({ color: 0x7c6f8f, metalness: 0.4, roughness: 0.55, side: THREE.DoubleSide }),
+  module: new THREE.MeshStandardMaterial({ color: 0x44454a, metalness: 0.16, roughness: 0.64 }),
+  ssc: new THREE.MeshStandardMaterial({ color: 0xefeff1, metalness: 0.16, roughness: 0.64 }),
+  msm: new THREE.MeshStandardMaterial({ color: 0xefeff1, metalness: 0.16, roughness: 0.64 }),
+  acdp: new THREE.MeshStandardMaterial({ color: 0xefeff1, metalness: 0.16, roughness: 0.64 }),
+  jb: new THREE.MeshStandardMaterial({ color: 0xefeff1, metalness: 0.16, roughness: 0.64 }),
+  frame: new THREE.MeshStandardMaterial({ color: 0x9c9ea5, metalness: 0.16, roughness: 0.64 }),
+  bracket: new THREE.MeshStandardMaterial({ color: 0xc6c4c1, metalness: 0.16, roughness: 0.64 }),
+  panel: new THREE.MeshStandardMaterial({ color: 0xc6c1bc, metalness: 0.16, roughness: 0.64, side: THREE.DoubleSide }),
   holder: new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.6 }),
   conn: new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.5 }),
 };
@@ -79,46 +104,96 @@ const cad = new THREE.Group(); cad.visible = false; scene.add(cad);
 const PICK_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 });
 const box = (w, h, d, mat, x, y, z, parent) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); (parent || simple).add(m); return m; };
 
+/* models are meshopt-compressed (tools/shrink-glb.js); plain GLB files load too */
+const glbLoader = () => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/* Repeated parts (one geometry placed many times) -> one instanced draw each: far fewer draws on big racks. */
+function batchCopies(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map(), inv = root.matrixWorld.clone().invert();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.children.length) return;
+    const k = layerOf(o) + '|' + o.geometry.uuid + '|' + o.material.uuid;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(o);
+  });
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const at = list.map(o => inv.clone().multiply(o.matrixWorld));
+    if (at.some(m => m.determinant() < 0)) continue;          /* mirrored copies keep their own draw */
+    const m = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    m.name = layerOf(list[0]);
+    at.forEach((x, i) => m.setMatrixAt(i, x));
+    m.computeBoundingSphere();
+    list.forEach(o => o.removeFromParent());
+    root.add(m);
+  }
+}
+/* 'duct', 'duct_3', 'duct_2_14', 'duct_base' -> 'duct' */
+const layerOf = o => (o.name || (o.parent && o.parent.name) || '').replace(/_(?:base|part\d+|[0-9_]+)$/, '');
+/* Download progress over all models of the page (percent when the server tells the size, else megabytes) */
+const cadLoads = new Map();
+function cadProgress(url, ev) {
+  cadLoads.set(url, ev);
+  const all = [...cadLoads.values()], got = all.reduce((a, e) => a + e.loaded, 0), size = all.every(e => e.total) ? all.reduce((a, e) => a + e.total, 0) : 0;
+  $('cadBtn').textContent = size && got >= size ? 'CAD model: preparing…' : 'CAD model: ' + (size ? Math.round(got / size * 100) + '%' : (got / 1e6).toFixed(1) + ' MB');
+}
+
 /* Loads rack.model, or every entry of rack.models ({url, matrix: 16 numbers, column-major, model units -> guide metres}). */
 function loadCad(rack) {
   if (rack.models) return Promise.all(rack.models.map(m => loadCad({ model: m }))).then(r => r.every(Boolean));
   if (!rack.model) return Promise.resolve(false);
   const btn = document.getElementById('cadBtn');
   btn.hidden = false; btn.disabled = true; btn.textContent = 'CAD model: loading…';
-  return new Promise(resolve => new GLTFLoader().load(rack.model.url, gltf => {
+  return new Promise(resolve => glbLoader().load(rack.model.url, gltf => {
     const root = gltf.scene;
+    batchCopies(root);
     root.matrixAutoUpdate = false;
     root.matrix.fromArray(rack.model.matrix);
+    const shared = new Map();
     root.traverse(o => {
       if (!o.isMesh) return;
-      /* one mesh per layer (module, ssc, msm, duct ...): flat shaded, the rear
-         cooling ducts see-through so the rear channels stay visible */
-      const layer = (o.name || (o.parent && o.parent.name) || '').replace(/_\d+$/, '');
+      const layer = layerOf(o);
       const src = Array.isArray(o.material) ? o.material[0] : o.material;
-      const base = CAD_OPACITY[layer] != null ? CAD_OPACITY[layer] : 1;
-      o.material = new THREE.MeshStandardMaterial({ color: src && src.color ? src.color : 0xb8c0cc, metalness: 0.3, roughness: 0.62,
-        side: THREE.DoubleSide, flatShading: true, transparent: true, opacity: base, depthWrite: base > 0.5 });
-      o.material.userData.base = base;
-      cadMats.push(o.material);
+      const base = CAD_OPACITY[layer] != null && !slim(o) ? CAD_OPACITY[layer] : 1;
+      const key = [layer, base, src.color.getHex(), src.map?.uuid, !!o.geometry.attributes.color].join('|');
+      if (!shared.has(key)) {          /* one material per look, not per part: fewer switches while drawing */
+        const m = surface(o, layer, src);
+        m.userData.base = base; m.forceSinglePass = true;
+        shared.set(key, m); cadMats.push(m); fade(m, base);
+      }
+      o.material = shared.get(key);
     });
     cad.add(root);
     applyHighlight();
     btn.disabled = false;
     setCad(true);
     resolve(true);
-  }, ev => { if (ev.total) btn.textContent = 'CAD model: ' + Math.round(ev.loaded / ev.total * 100) + '%'; },
+  }, ev => cadProgress(rack.model.url, ev),
   err => { btn.textContent = 'CAD model unavailable'; console.warn(err); resolve(false); }));
 }
-const CAD_OPACITY = { duct: 0.12, trunk: 0.5 };
+const CAD_OPACITY = { duct: 0.12 };      /* rear cooling ducts see-through: the rear channels stay visible */
+/* fittings and pipes hide nothing, so they stay solid: under 100 mm in their second-largest direction */
+const slim = o => {
+  const m = new THREE.Matrix4(); if (o.isInstancedMesh) o.getMatrixAt(0, m);
+  o.geometry.computeBoundingBox();
+  const s = o.geometry.boundingBox.getSize(new THREE.Vector3()).multiply(new THREE.Vector3().setFromMatrixScale(o.isInstancedMesh ? m : o.matrixWorld));
+  return s.toArray().sort((a, b) => a - b)[1] < 0.1;
+};
 const cadMats = [];
+/* solid parts are drawn as opaque: see-through + two-sided would draw every part twice */
+function fade(m, opacity) {
+  const t = opacity < 1;
+  if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; }
+  m.opacity = opacity; m.depthWrite = opacity > 0.5;
+}
 /* With a cable selected the CAD model fades so the whole route shows. */
 function cadGhost(on) {
   for (const m of cadMats) {
-    m.opacity = on ? Math.min(m.userData.base, 0.16) : m.userData.base;
-    m.depthWrite = m.opacity > 0.5;
+    fade(m, on ? Math.min(m.userData.base, 0.09) : m.userData.base);
   }
 }
 function setCad(on) {
+  invalidate();
   cad.visible = on; simple.visible = !on;
   const btn = document.getElementById('cadBtn');
   btn.textContent = on ? 'CAD model' : 'Simplified';
@@ -126,13 +201,47 @@ function setCad(on) {
   btn.setAttribute('aria-pressed', String(on));
 }
 
+/* the model carries its own colours (tools/step-to-guide.py: real finishes by part name) */
+function surface(mesh, layer, source) {
+  const geo = mesh.geometry;
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  return new THREE.MeshStandardMaterial({ ...finish(layer), color: source.color.clone(), map: source.map,
+    vertexColors: !!geo.attributes.color, envMapIntensity: 0.72, side: THREE.DoubleSide });
+}
+
+async function installTemplate(kind, url, boxes) {
+  try {
+    const { scene: root } = await glbLoader().loadAsync(url);
+    root.updateMatrixWorld();
+    const group = new THREE.Group();
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const instances = new THREE.InstancedMesh(o.geometry, surface(o, kind, o.material), boxes.length);
+      boxes.forEach(({ pose }, i) => {
+        const [x, y, z, w, h, d] = pose;
+        instances.setMatrixAt(i, new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z).multiply(o.matrixWorld));
+      });
+      group.add(instances);
+    });
+    if (!group.children.length) return;
+    simple.add(group);
+    boxes.forEach(({ mesh }) => { mesh.visible = false; });
+    invalidate();
+  } catch (err) { console.warn('Using box fallback', kind, err); }
+}
+
 function buildRack(rack) {
+  const batches = new Map();
   const depth = G.moduleDepth;
   for (const p of rack.parts) {
     const w = (p.x1 - p.x0) - 12, h = (p.y1 - p.y0) - 8;
     const d = p.z0 != null ? -p.z0 : p.kind === 'jb' ? 300 : depth;
     const m = box(w * MM, h * MM, d * MM, MAT[p.kind] || MAT.module, (p.x0 + p.x1) / 2 * MM, (p.y0 + p.y1) / 2 * MM, -d / 2 * MM);
     m.userData = { type: 'part', part: p };
+    if (rack.templates?.[p.kind]) {
+      if (!batches.has(p.kind)) batches.set(p.kind, []);
+      batches.get(p.kind).push({ mesh: m, pose: placement(p, d) });
+    }
     /* invisible click box (the CAD model is one mesh per layer, so devices are picked by their measured box) */
     const hit = new THREE.Mesh(new THREE.BoxGeometry((p.x1 - p.x0) * MM, (p.y1 - p.y0) * MM, d * MM), PICK_MAT);
     hit.position.set((p.x0 + p.x1) / 2 * MM, (p.y0 + p.y1) / 2 * MM, ((p.z1 != null ? p.z1 : 0) - d / 2) * MM);
@@ -146,6 +255,7 @@ function buildRack(rack) {
       }
     }
   }
+  for (const [kind, boxes] of batches) installTemplate(kind, rack.templates[kind], boxes);
   /* posts, front and rear (not for a composite of several racks: their CAD models show the frames) */
   const posts = rack.composite ? [] : guidePosts(rack), H = rack.height;
   for (const x of posts) for (const z of [8, -G.rackDepth]) box(0.03, H * MM, 0.03, MAT.frame, x * MM, H / 2 * MM, z * MM);
@@ -302,11 +412,13 @@ function buildCables() {
     const list = [];
     legs.forEach((leg, i) => {
       const curve = roundedCurve(leg.pts, 0.03);
-      const mat = new THREE.MeshStandardMaterial({ color: leg.customer ? 0xbfc7d5 : color, roughness: 0.45, metalness: 0.1, transparent: true, opacity: 1, emissive: color, emissiveIntensity: 0 });
+      const mat = new THREE.MeshStandardMaterial({ color: leg.customer ? 0x5b6b86 : color, roughness: 0.45, metalness: 0.1, transparent: true, opacity: 1, emissive: color, emissiveIntensity: 0 });
       const grp = new THREE.Group();
       if (leg.customer) {           /* customer-made cable: dashed */
         const n = Math.max(4, Math.round(curve.getLength() / 0.04));
-        for (let s = 0; s < n; s += 2) grp.add(tube(new SubCurve(curve, s / n, Math.min(1, (s + 1) / n)), radius * 1.4, mat));
+        const dashes = [];
+        for (let s = 0; s < n; s += 2) dashes.push(tube(new SubCurve(curve, s / n, Math.min(1, (s + 1) / n)), radius * 1.4, mat).geometry);
+        grp.add(new THREE.Mesh(mergeGeometries(dashes), mat));      /* one object per cable, not per dash */
         const tag = document.createElement('div'); tag.className = 'lbl panel'; tag.textContent = c.to.ext;
         const o = new CSS2DObject(tag); o.position.copy(v3(leg.pts[leg.pts.length - 1])); o.visible = false; grp.add(o); grp.userData.tag = o;
       } else grp.add(tube(curve, radius, mat));
@@ -332,9 +444,14 @@ function buildCables() {
 /* ---------------- highlight + player ---------------- */
 const spark = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
 spark.visible = false; scene.add(spark);
+/* dark rim: the white light stays visible on white boxes and the light backdrop */
+const RIM = new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide });
+const rim = m => { const r = new THREE.Mesh(m.geometry, RIM); r.scale.setScalar(1.35); m.add(r); return m; };
+rim(spark);
 const glow = new THREE.PointLight(0x9fd3ff, 0.25, 0.35); spark.add(glow);
 
 function applyHighlight() {
+  invalidate();
   const sel = state.sel, grp = state.group, kv = kitView();
   /* group (device view / kit) or the Kit tab's overview (one example of each harness type) */
   const kits = kv ? kitList() : null;
@@ -347,7 +464,7 @@ function applyHighlight() {
       e.grp.visible = !!(visible || (sel && sel.id === c.id) || (ids && ids.has(c.id)));   /* three.js hides only on === false */
       if (!sel && ids) {
         const on = ids.has(c.id);
-        e.mat.opacity = on ? 1 : 0.06; e.mat.depthWrite = on; e.mat.emissiveIntensity = on ? 0.35 : 0;
+        e.mat.opacity = on ? 1 : 0.06; e.mat.depthWrite = on; e.mat.emissiveIntensity = on ? 0.12 : 0;
         if (e.grp.userData.tag) e.grp.userData.tag.visible = false;
         return;
       }
@@ -356,7 +473,7 @@ function applyHighlight() {
       const cur = mine && i === state.step, done = mine && i < state.step;
       e.mat.opacity = mine ? (cur || done ? 1 : 0.35) : 0.07;
       e.mat.depthWrite = e.mat.opacity > 0.5;
-      e.mat.emissiveIntensity = cur ? 0.9 : done ? 0.25 : 0;
+      e.mat.emissiveIntensity = cur ? 0.4 : done ? 0.15 : 0;      /* more glow turns pale on the light backdrop */
       if (e.grp.userData.tag) e.grp.userData.tag.visible = mine && i <= state.step;
     });
   }
@@ -419,6 +536,7 @@ function sparkDone() {  /* spark reached the end of the current piece */
 /* camera tween */
 let tween = null;
 function flyTo(pos, target, ms) {
+  invalidate();
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms: reduceMotion ? 1 : (ms || 900) };
 }
 function focusLeg(i, wide) {
@@ -747,7 +865,7 @@ function buildRuns() {
     if (!curves.length) return;
     const rev = state.group.ends.get(id) === 'to';
     const lens = curves.map(c => c.getLength());
-    if (!runPool[i]) { runPool[i] = new THREE.Mesh(runGeo, runMat); scene.add(runPool[i]); }
+    if (!runPool[i]) { runPool[i] = rim(new THREE.Mesh(runGeo, runMat)); scene.add(runPool[i]); }
     runs.push({ mesh: runPool[i], curves, lens, total: lens.reduce((a, b) => a + b, 0), rev, t: 0 });
   });
 }
@@ -885,15 +1003,16 @@ addEventListener('keydown', e => {
 const sideLabels = [];
 const clock = new THREE.Clock();
 function loop() {
-  requestAnimationFrame(loop);
-  const dt = clock.getDelta();
+  framePending = false;
+  // The clock may have been idle for minutes before the next route starts.
+  const dt = Math.min(0.1, clock.getDelta());
   if (tween) {
     const k = Math.min(1, (performance.now() - tween.start) / tween.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.t0, tween.t1, e);
     if (k >= 1) tween = null;
   }
   controls.update();
-  const rearSide = camera.position.z < -0.4;
+  if (tween || state.sel || (state.group && !reduceMotion && runs.length)) invalidate();
   /* labels appear only when the camera looks at the side they face (within ~65 deg), fading in */
   for (const o of sideLabels) {
     const v = camera.position.clone().sub(o.position).normalize(), d = v.dot(o.userData.normal);
@@ -907,7 +1026,7 @@ function loop() {
       if (sparkT < 1) { if (!tween) sparkT = reduceMotion ? 1 : Math.min(1, sparkT + dt * SPEEDS[speed] / Math.max(0.05, e.curve.getLength())); }
       else if ((sparkHold += dt) > (reduceMotion ? 1.5 : 0.5)) { sparkHold = 0; sparkDone(); }
       spark.position.copy(e.curve.getPointAt(Math.min(1, sparkT))); spark.visible = true;
-      e.mat.emissiveIntensity = 0.55 + 0.45 * Math.sin(performance.now() / 180);
+      e.mat.emissiveIntensity = 0.25 + 0.2 * Math.sin(performance.now() / 180);
     }
   } else spark.visible = false;
   if (state.group && !reduceMotion) stepRuns(dt);
@@ -957,7 +1076,8 @@ let TECHNOTES = GUIDE_TECHNOTES;
     Routes follow ${Object.keys(TECHNOTES).join(', ')}.<br><b>Draft assumptions</b><ul>${(r.assumptions || GUIDE_ASSUMPTIONS).map(a => '<li>' + esc(a) + '</li>').join('')}</ul>`;
   $('loading').remove();
   const [p, t] = VIEWS.rear(r); camera.position.copy(p); controls.target.copy(t);
-  loop();
+  ready = true;
+  invalidate();
   const fromHash = () => {
     const id = decodeURIComponent(location.hash.slice(1));
     const m = /^(dev|kit)=(.+)$/.exec(id);

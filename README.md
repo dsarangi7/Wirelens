@@ -4,8 +4,8 @@ Interactive 3D wiring guide for AYK battery racks. Pick a cable and it lights up
 then **Play route** walks it step by step along the technote rules (TN0159, TN0160,
 TN0162, TN0163) to the Signal Inter-Connection Panel.
 
-Pure front end: no build step. three.js 0.160.0 loads from jsDelivr, so the page
-needs internet access.
+Pure front end: no build step. three.js 0.160.0 is in `js/lib/`, so the page
+needs no internet access.
 
 ## Run
 

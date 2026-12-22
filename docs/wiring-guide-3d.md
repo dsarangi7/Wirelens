@@ -129,7 +129,7 @@ Each route is a list of legs; each leg carries its rule text and technote.
 - The use of the SSC's Comm B port differs between TN0160 and TN0163. It is
   shown unwired, with a note to confirm.
 - Fire-fighting (TN0164) is out of scope.
-- three.js 0.160.0 is loaded from jsDelivr, so the page needs internet access.
+- three.js 0.160.0 is in `js/lib/three-0.160.0/`: the page needs no internet access.
 
 Tests: `node tests/guide.test.js` (53 checks: part counts, AYK numbering,
 port uniqueness, technote rules per leg, deterministic routes. For rack 1:

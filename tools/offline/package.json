@@ -4,6 +4,7 @@
   "description": "Build-time only: three.js (same version as the importmap in index.html) and esbuild, for tools/make-offline.js",
   "dependencies": {
     "esbuild": "0.24.2",
+    "meshoptimizer": "1.3.0",
     "three": "0.160.0"
   }
 }

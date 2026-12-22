@@ -51,9 +51,10 @@ async function bundle() {
   const mods = path.join(__dirname, 'offline', 'node_modules');
   if (!fs.existsSync(path.join(mods, 'esbuild')) || !fs.existsSync(path.join(mods, 'three')))
     throw new Error('Run `npm install` in tools/offline first (three.js + esbuild).');
-  const want = /three@([\d.]+)\//.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
+  const want = /lib\/three-([\d.]+)\//.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
   const have = require(path.join(mods, 'three', 'package.json')).version;
-  if (want && want[1] !== have) throw new Error('index.html uses three ' + want[1] + ', tools/offline has ' + have + ': update tools/offline/package.json');
+  if (!want) throw new Error('No three.js version in the importmap of index.html');
+  if (want[1] !== have) throw new Error('index.html uses three ' + want[1] + ', tools/offline has ' + have + ': update tools/offline/package.json');
   const r = await require(path.join(mods, 'esbuild')).build({
     entryPoints: [path.join(ROOT, 'js', 'guide3d.js')], bundle: true, format: 'iife', minify: true, write: false,
     nodePaths: [mods], logLevel: 'warning', legalComments: 'eof',
@@ -66,6 +67,7 @@ function offlineHtml() {
   let h = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const n0 = h.length;
   h = h.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
+  h = h.replace(/<link rel="modulepreload"[^>]*>\s*/g, '');
   h = h.replace(/<script[^>]*src="js\/admin\.js[^"]*"><\/script>\s*/, '');
   h = h.replace(/<script type="module" src="js\/guide3d\.js[^"]*"><\/script>/, '<script src="lib/wirelens.js"></script>');
   h = h.replace(/<script src="js\/racks\.js[^"]*"><\/script>/, '<script src="lib/offline.js"></script>\n<script src="data/manifest.js"></script>\n<script src="js/racks.js"></script>');
