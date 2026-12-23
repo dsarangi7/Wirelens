@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const D = new Function(fs.readFileSync(path.join(ROOT, 'js', 'guide-data.js'), 'utf8') +
-  '\nreturn { GUIDE_INLINE, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo, guideKits, guideDeviceCables, guideCableOD };')();
+  '\nreturn { GUIDE_INLINE, guideHolderX, guideInlineRadius, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo, guideKits, guideDeviceCables, guideCableOD };')();
 const rack = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'guide', 's10195.json'), 'utf8'));
 
 let passed = 0; const failed = [];
@@ -214,6 +214,38 @@ ok('racks: every published rack has a project, group and title, and its JSON exi
   const through = o => segs.some(([a, b]) => { if ((a[2] - o.z) * (b[2] - o.z) >= 0) return false; const k = (o.z - a[2]) / (b[2] - a[2]); return Math.hypot(a[0] + (b[0] - a[0]) * k - o.x, a[1] + (b[1] - a[1]) * k - o.y) < 14; });
   ok('grommet holes: a rack with measured holes sends the cable through its hole at both ends, and the steps name it', holes.every(through) && legs.filter(l => /hole 4 of 7, counted from the left seen from the rear/.test(l.rule)).length === 2);
   ok('grommet holes: the route stays in one piece; racks without holes keep the old rules', legs.every((l, i) => !i || l.pts[0].every((v, k) => Math.abs(v - legs[i - 1].pts[legs[i - 1].pts.length - 1][k]) < 0.01)) && !/hole \d of/.test(before) && JSON.stringify(pts(r1)) === before);
+}
+/* racks whose bundles run beside the posts, with bent hole plates, cable trunks beside the ACDP and a shelf below the junction box */
+{
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'guide', 's10195-r1.json'), 'utf8')), cs = D.guideCables(base), ln = D.guideLanes(cs);
+  const kind = (r, e) => (D.guidePart(r, e.dev) || {}).kind, route = (r, c) => D.guideRoute(r, c, ln.get(c.id)), flat = legs => legs.flatMap(l => l.pts);
+  const joined = legs => legs.every((l, i) => !i || l.pts[0].every((v, k) => Math.abs(v - legs[i - 1].pts[legs[i - 1].pts.length - 1][k]) < 0.01));
+  const beside = JSON.parse(JSON.stringify(base)), posts = D.guidePosts(base);
+  beside.geom.clampX = posts.flatMap(x => [x - 45, x + 45]);
+  const c = cs.find(x => x.cat === 'comm' && kind(base, x.from) === 'msm' && kind(base, x.to) === 'ssc'), b = route(beside, c), long = flat(b).filter((q, i, a) => i && Math.abs(q[1] - a[i - 1][1]) > 200 && Math.abs(q[0] - a[i - 1][0]) < 1);
+  ok('bundles beside the posts: long vertical runs use geom.clampX, not the post itself, and the steps say so', joined(b) && b.some(l => /beside the rack post, tied to the horizontal cross bars/.test(l.rule)) && !b.some(l => /vertical cable clamp/.test(l.rule) && l.tn === 'TN0160') &&
+    long.filter(q => q[2] < -600).every(q => posts.every(x => Math.abs(q[0] - x) > 20)));
+  const bent = JSON.parse(JSON.stringify(beside)), d = D.guidePart(bent, c.to.dev), q = D.guidePortPos(bent, c.to);
+  d.holes = { [c.to.port]: { x: q[0] + 60, y: d.y1 - 25, z: d.z0 - 60, n: 2, xt: q[0] + 20 } }; d.holePlate = { of: 4, zr: d.z0 - 100, zf: d.z0 - 27, what: 'square bushing in the plate' }; d.loopZ = d.z1 - 20; d.loopY = d.y1 + 12;
+  const t = route(bent, c), P = flat(t);
+  ok('grommet holes: a plate bent forward is passed in front of its edge, the clips set the height of the loop, the hole keeps its own name', joined(t) && t.some(l => /square bushing in the plate behind the SSC: hole 2 of 4/.test(l.rule)) &&
+    P.some(v => Math.abs(v[1] - (d.y1 + 12)) < 6 && v[2] > d.z1 - 60) && !P.some(v => Math.abs(v[0] - q[0]) < 1 && v[1] > q[1] + 5 && v[2] < d.holePlate.zf) && P.some(v => Math.abs(v[0] - (q[0] + 20)) < 6 && v[2] > d.z1 - 60));
+  const ac = cs.find(x => x.cat === 'acP' && kind(base, x.from) === 'acdp' && kind(base, x.to) === 'ssc'), side = JSON.parse(JSON.stringify(base)), A = D.guidePart(side, ac.from.dev);
+  A.sideTrunks = [A.x0 - 15, A.x1 + 15].map(x => ({ x, y: A.y0 - 40, z0: -640, z1: -300 }));
+  const st = route(side, ac), inT = flat(st).filter(v => A.sideTrunks.some(k => Math.abs(v[0] - k.x) < 9 && Math.abs(v[1] - k.y) < 15));
+  ok('ACDP: with a cable trunk on each side the wires go in at its front end and out at the rear', joined(st) && /to the cable trunk on the (left|right) side, through the trunk to the rear/.test(st[0].rule) && Math.max(...inT.map(v => v[2])) > -300 && Math.min(...inT.map(v => v[2])) < -640 && !/cable trunk on the/.test(route(base, ac)[0].rule));
+  const jb = JSON.parse(JSON.stringify(base)), J = jb.parts.find(x => x.kind === 'jb'), hv = { id: 'T-hvil', cat: 'hvil', from: { dev: J.id, port: 'T' }, to: ac.to, facts: [] };
+  J.ports = Object.assign({}, J.ports, { T: [J.x0 + 40, J.y0 + 40, J.z0 - 15] }); const down = flat(D.guideRoute(jb, hv, 0)); J.exitY = J.y0 + 40; const back = D.guideRoute(jb, hv, 0);
+  ok('junction box: straight back from the socket when the shelf below closes the way down', down[2][1] < J.y0 && Math.abs(flat(back)[2][1] - (J.y0 + 40)) < 10 && /straight back/.test(back[0].rule));
+}
+/* inline connectors stand inside the panel holders (saddles closed on the outside) */
+{
+  const seat = (box, side) => D.guideHolderX(box, side) + side * D.GUIDE_INLINE.out;
+  ok('panel holders: the connector axis is the seat inside the holder, on either side of the rack', Math.abs(seat([95, 0, 0, 137.5, 27, 44], -1) - 114.2) < 0.11 && Math.abs(seat([733, 0, 0, 775.5, 27, 44], 1) - 756.3) < 0.11 && Math.abs(seat([0, 0, 0, 35, 24, 52], 1) - 13) < 0.11);
+  ok('panel holders: the connector fills the seat inside its silicone pad', D.guideInlineRadius(2) === 13 && D.guideInlineRadius(5) === 11);
+  const R = { ...r1, holders: [{ x: 100, y: 1000, z: -200, n: 1 }, { x: 100, y: 1065, z: -250, n: 2 }, { x: 100, y: 1065, z: -350, n: 3 }] };
+  const low = h => D.guideRoute(R, { ...ext1[0], legs: undefined, holder: { ...h, pad: 2 } }, 2).find(l => l.holder).pts[0][1];
+  ok('panel holders: cables of both rows run below the lower row, whatever the numbering', R.holders.every(h => low(h) < 1000 - D.GUIDE_INLINE.half - 20 && low(h) > 900));
 }
 
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ':\n  ' + failed.join('\n  ') : 'Guide tests passed: ' + passed));

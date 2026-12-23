@@ -55,7 +55,14 @@ Port labels in the UI, cable titles, cards and tooltips must be the names **prin
 - **SSC (TN0160):** up from the rear port, over the top, down the side bracket nearest the destination, through the grommet, to that side's clamp.
 - **Grommet holes (owner, 23 Dec 2026, TN0160 Fig. 1 / 2):** MSM and SSC wires go through the round grommet holes of the cross plate behind the
   device where the rack has them: `part.holes[port] = {x, y, z, n}`, `part.holePlate = {of, zr}`, `part.loopZ` (front clips). Opt-in: racks
-  without `holes` keep the rules above.
+  without `holes` keep the rules above. Optional for other plates: `holePlate.zf` (front edge of a plate bent forward at the top),
+  `holePlate.what` (name of hole and plate in the step), `part.loopY` (height of the front clips), `hole.xt` (x of the way back over the top).
+- **Other measured geometry (opt-in):** `geom.clampX` = x of the bundles when they run BESIDE the posts, tied to horizontal cross bars
+  (heights in `geom.rails`; without it bundles sit on the post); `part.sideTrunks = [low x, high x]` of `{x, y, z0, z1}` = cable trunks
+  beside the ACDP; `part.exitY` = free way straight back from the junction-box sockets.
+- **Inline connectors stand inside the panel holders (owner, 23 Dec 2026):** a holder is a saddle closed on the outside. Builders take the
+  holder x from `guideHolderX(box, side)` (never the box centre); the connector radius is `guideInlineRadius(pad)`. After a reroute, check
+  the cables against the STEP triangles too, not only the device boxes: posts, brackets and pipe supports are not in the rack JSON.
 - **Signal panel (owner's photo):** the AYK bundle comes over the panel's top edge, down the outer face in front of the connectors, round the bend
   formers and up into each connector; customer cables leave at the top. Project builders precompute it as `cable.legs`.
 - **ACDP (TN0159):** to the left or right side sheet metal with cable ties.

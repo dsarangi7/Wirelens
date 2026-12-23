@@ -13,7 +13,7 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 ## Run and test
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
-node tests/guide.test.js                           # must stay green (76+ checks)
+node tests/guide.test.js                           # must stay green (83+ checks)
 node tests/admin.test.js                           # admin service (users file editor, BOM routes), 13 checks
 node tests/shrink-glb.test.js                      # model compression + local three.js files
 node tests/offline.test.js                         # offline copy builder + runtime (pack check needs npm install in tools/offline)
@@ -71,7 +71,9 @@ handedness (they only move), so sockets stay in their real order. Frame, ducts, 
 `parts[{id,kind,x0..z1,ports,labels,portLabels,portConn,portFront,slotTop}]`, `geom` (posts, clamps, trays, panel side,
 `slotRouting`, `directPanel`, `sideView:'rear'`), `panels`, `holders`, `model` or `models[]`, `composite`,
 `labelModules`, `cables[]` (explicit list with `facts`, `holder{panel,n,pn,side,riserX}`, `holderTn`, `group`,
-precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `assumptions`. Details: SKILL.md.
+precomputed `legs[{rule,tn,pts,holder,customer,tag,holderAt}]`), `technotes`, `assumptions`. Measured extras (all opt-in): `part.holes`,
+`part.holePlate`, `part.loopY/loopZ`, `part.sideTrunks`, `part.exitY`, `geom.clampX`. Panel holder x = `guideHolderX(box, side)`, so the
+inline connector stands inside its holder. Details: SKILL.md.
 
 ## Home page (`js/racks.js`, `index.html` #home)
 - Hero (title with an animated wire, AYK logo spinning in a glass panel), then a split: scrolling tutorial on the left

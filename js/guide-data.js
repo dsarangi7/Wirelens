@@ -302,7 +302,18 @@ function guideNearest(list, v) { return list.reduce((b, x) => (Math.abs(x - v) <
  * @return {Array<{rule:string, tn:string, pts:Array<[number,number,number]>, customer?:boolean}>}
  */
 /* Inline connector in a panel holder (TN0160 Fig. 5): upright, axis vertical, flat on the panel. */
-const GUIDE_INLINE = { half: 38, out: 16, below: 70 };   /* mm: half length, offset from the holder face, run below the holder */
+const GUIDE_INLINE = { half: 38, out: 16, below: 70 };   /* mm: half length, panel face to the connector's axis, run below the holder */
+/**
+ * x of a panel holder measured in the CAD, so that x + side * GUIDE_INLINE.out is the axis of the connector standing INSIDE it.
+ * Both holder types are saddles, closed on the outside, with a seat of 32 mm diameter: the snap-in one (about 43 mm deep) has its
+ * seat axis 19.2 mm in from the outer face, the screwed one (35 mm deep) 22 mm.
+ */
+function guideHolderX(box, side) {
+  const inset = box[3] - box[0] > 40 ? 19.2 : 22;
+  return Math.round(((side > 0 ? box[3] : box[0]) - side * (inset + GUIDE_INLINE.out)) * 10) / 10;
+}
+/** Radius (mm) of the inline connector: it fills the 16 mm seat inside the silicone pad (2 mm power, 5 mm communication). */
+function guideInlineRadius(pad) { return pad === 5 ? 11 : 13; }
 /** Customer cable out of the top of an upright inline connector, then away from the panel. */
 function guideCustomerOut(hx, h, side) {
   const up = h.y + GUIDE_INLINE.half + 45;
@@ -313,7 +324,12 @@ function guideCustomerOut(hx, h, side) {
 function guideRoute(rack, cable, lane) {
   /* routes precomputed by a builder (e.g. two racks joined into one bank view) */
   if (cable.legs) return cable.legs.map(l => Object.assign({}, l, { pts: l.pts.map(p => p.slice()) }));
-  const G = guideGeom(rack), side = G.panelSide || -1, posts = guidePosts(rack), rails = guideRails(rack);
+  const G = guideGeom(rack), side = G.panelSide || -1, rails = guideRails(rack);
+  /* geom.clampX: x of the cable bundles, for racks whose rear bundles run BESIDE the posts, tied to horizontal cross bars (TN0160
+     Fig. 3), at z = zClamp just behind the bars. geom.rails = heights of the bars,
+     geom.zBracket = z behind the posts, where a cable crosses from one column to the next. Default: on the post centre lines. */
+  const posts = G.clampX || guidePosts(rack);
+  const along = G.clampX ? 'Run beside the rack post, tied to the horizontal cross bars' : 'Run along the vertical cable clamps on the rack post';
   const l = lane || 0, ox = ((l % 5) - 2) * 9, oy = ((l % 5) - 2) * 9, oz = -(Math.floor(l / 5) % 4) * 8;
   const legs = [];
   const leg = (rule, tn, pts, extra) => {
@@ -327,7 +343,7 @@ function guideRoute(rack, cable, lane) {
     const ssc = guidePart(rack, cable.from.dev), sName = (ssc.labels && ssc.labels[cable.from.port]) || cable.from.port, jName = (jb.labels && jb.labels[cable.to.port]) || cable.to.port;
     leg('Lock out the power from the inverter first. Plug into the SSC ' + sName + ' socket (the SSC front reads String+, Bus+, Bus-, String- from the left); make sure the 2 small key pins line up.', 'TN0162',
       [a, [a[0], a[1], zf], [a[0], a[1] - 25, zf]]);
-    const px = guideNearest(posts, a[0]) + ox * 0.6;
+    const px = guideNearest(guidePosts(rack), a[0]) + ox * 0.6;
     leg('Run the cable up the front of the rack column to the junction box and tie it down.', 'TN0162',
       [[a[0], a[1] - 25, zf], [px, a[1] - 25, zf], [px, up, zf], [b[0], up, zf]]);
     leg('Plug into the junction-box ' + jName + ' socket: Bus+ to Bus+, Bus- to Bus-. To unplug, push the side button.', 'TN0162',
@@ -339,7 +355,7 @@ function guideRoute(rack, cable, lane) {
     const h = cable.holder, tn = cable.tn[cable.tn.length - 1];
     const hs = h.side || side, hx = h.x + hs * GUIDE_INLINE.out;
     leg('Snap the inline connector upright into its holder on the Signal Inter-Connection Panel' + (h.panel ? ' (Panel ' + h.panel + ', H' + h.n + ')' : '') + ': the AYK cable enters from below (TN0160 Fig. 5).', tn,
-      [[hx, h.y - GUIDE_INLINE.below - 40, h.z], [hx, h.y, h.z]], { holder: true, side: hs });
+      [[hx, h.y - GUIDE_INLINE.below - 40, h.z], [hx, h.y, h.z]], { holder: true, pad: h.pad, side: hs });
     leg(cable.customer || 'Customer cable.', tn, guideCustomerOut(hx, h, hs), { customer: true });
     return legs;
   }
@@ -356,21 +372,24 @@ function guideRoute(rack, cable, lane) {
     const zb = (G.slotRouting && dev.z0 != null ? dev.z0 - 45 : G.zBracket) + oz, zc = G.zClamp + oz;
     /* cross plate with round cable-protection grommets behind the device (TN0160 Fig. 1 / 2), measured in the rack's 3D model:
        dev.holes[port] = {x, y, z, n} is the hole this cable leaves through, dev.holePlate = {of: number of holes, zr: z behind the
-       plate}, dev.loopZ = z of the fixing clips at the front edge. Up from the port, over the top to the clips, back to the
-       hole, through it, and behind the plate to the clamp on the post. Racks without measured holes keep the rules below. */
+       plate, zf: z of the front edge of a plate that is bent forward at the top (optional), what: name of the hole and plate (optional)}, dev.loopZ / dev.loopY = z / height of
+       the fixing clips at the front edge (loopY optional, default 30 mm above the device). hole.xt (optional) = x of the run
+       back over the top when something covers the way straight to the hole. Up from the port, over the top to the clips, back
+       to the hole, through it, and behind the plate to the clamp on the post. Racks without measured holes keep the rules below. */
     const hole = dev.holes && dev.holes[ref.port];
     if (hole && G.slotRouting && (dev.kind === 'msm' || dev.kind === 'ssc')) {
       const K = dev.kind.toUpperCase(), tn = dev.kind === 'msm' ? 'TN0163' : 'TN0160', xa = p[0] + ox * 0.3, hx = hole.x + ox * 0.3, hy = hole.y + oy * 0.3;
-      const top = Math.min(dev.y1 + 30 + oy * 0.3, (dev.slotTop || 1e9) - 5), zf = (dev.loopZ != null ? dev.loopZ : dev.z1 - 70) - (l % 5) * 7;
-      const zr = Math.min(dev.holePlate.zr + oz, zc), px = post + ox;
+      const xt = (hole.xt != null ? hole.xt : hole.x) + ox * 0.3, HP = dev.holePlate, zd = HP.zf != null ? Math.max(zb, HP.zf + 10) : zb, zh = HP.zf != null ? zd : hole.z + 40;
+      const top = Math.min((dev.loopY != null ? dev.loopY : dev.y1 + 30) + oy * 0.3, (dev.slotTop || 1e9) - 5), zf = (dev.loopZ != null ? dev.loopZ : dev.z1 - 70) - (l % 5) * 7;
+      const zr = Math.min(HP.zr + oz, zc), px = post + ox;
       return { post: post, y: hy, legs: [
-        ['Route the cable from the rear ' + K + ' port straight up to the top of the ' + K + '.', tn, [p, [p[0], p[1], zb], [p[0], top, zb]]],
+        ['Route the cable from the rear ' + K + ' port straight up to the top of the ' + K + '.', tn, [p, [p[0], p[1], zd], [p[0], top, zd]]],
         ['Loop it over the top of the ' + K + ': forward to the fixing clips at the front edge, across, and back to the rear. ' + (dev.kind === 'msm'
           ? 'Fix it only at the clip; leave the sections before and after unfixed, so the MSM can be removed for maintenance.' : 'Fix it to the clips and to the slotted rails on the top.'), tn,
-          [[p[0], top, zb], [xa, top, zb], [xa, top, zf], [hx, top, zf], [hx, top, zb]]],
-        ['Pass it through the round cable-protection grommet in the cross plate behind the ' + K + ': hole ' + hole.n + ' of ' + dev.holePlate.of + ', counted from the left seen from the rear.', 'TN0160',
-          [[hx, top, zb], [hx, hy, hole.z + 40], [hx, hy, zr]]],
-        ['Behind the plate, lead the cable to the cable clamp on the ' + (goLeft ? 'right' : 'left') + ' post (seen from the rear) and tie it. Keep it smooth: not sharply bent, pulled tight or touching other parts.', 'TN0160',
+          [[p[0], top, zd], [xa, top, zd], [xa, top, zf], [xt, top, zf], [xt, top, zd]]],
+        ['Pass it through the ' + (HP.what || 'round cable-protection grommet in the cross plate') + ' behind the ' + K + ': hole ' + hole.n + ' of ' + HP.of + ', counted from the left seen from the rear.', 'TN0160',
+          [[xt, top, zd], ...(xt !== hx ? [[xt, hy + 14, zd]] : []), [hx, hy, zh], [hx, hy, zr]]],
+        ['Behind the plate, lead the cable to the ' + (G.clampX ? '' : 'cable clamp on the ') + (goLeft ? 'right' : 'left') + ' post (seen from the rear) and tie it' + (G.clampX ? ' beside the post' : '') + '. Keep it smooth: not sharply bent, pulled tight or touching other parts.', 'TN0160',
           [[hx, hy, zr], [px, hy, zc]]],
       ] };
     }
@@ -414,13 +433,22 @@ function guideRoute(rack, cable, lane) {
       ] };
     }
     if (dev.kind === 'jb') {   /* junction box on top of the rack: down its rear to the rack post */
-      const y = (dev.y0 - 40) + oy * 0.4;
+      /* dev.exitY: height of a free way straight back from its sockets, when the shelf below closes the way down */
+      const y = (dev.exitY != null ? dev.exitY : dev.y0 - 40) + oy * 0.4;
       return { post: post, y: y, legs: [
-        ['Plug into the junction-box socket and run the cable down the rear of the junction box to the rack post.', 'TN0160',
+        ['Plug into the junction-box socket and run the cable ' + (dev.exitY != null ? 'straight back' : 'down the rear of the junction box') + ' to the rack post.', 'TN0160',
           [p, [p[0], p[1], zb], [p[0], y, zb], [post + ox, y, zb], [post + ox, y, zc]]],
       ] };
     }
-    /* ACDP (TN0159): to the left or right side sheet metal, cable ties */
+    /* ACDP (TN0159): to the left or right side sheet metal, cable ties; or into the cable trunk on that side when the 3D model has
+       one: dev.sideTrunks = [low x, high x], each {x, y, z0: rear end, z1: front end} */
+    if (dev.sideTrunks) {
+      const T = dev.sideTrunks[goLeft ? 0 : 1], tx = T.x + ox * 0.3, ty = T.y + oy * 0.7, zi = Math.max(zb, T.z1 + 20);
+      return { post: post, y: ty, legs: [
+        ['Route the power cable from the ACDP port to the cable trunk on the ' + lw + ' side' + (G.sideView === 'rear' ? ' (seen from the rear)' : '') + ', through the trunk to the rear and to the rack post; tie it at both ends of the trunk.', 'TN0159',
+          [p, [p[0], p[1], zi], [p[0], ty, zi], [tx, ty, zi], [tx, ty, zc], [post + ox, ty, zc]]],
+      ] };
+    }
     const y = p[1] - 30 + oy * 0.4;
     return { post: post, y: y, legs: [
       ['Route the power cable from the ACDP port to the ' + lw + '-side sheet metal and fix it with cable ties.', 'TN0159',
@@ -435,10 +463,12 @@ function guideRoute(rack, cable, lane) {
     const a = exitFrom(cable.from, hs * 1e9), by = G.bottomY + 12 + oy * 0.5, rx = (h.riserX != null ? h.riserX : G.panelRiserX) + ox * (G.slotRouting ? 0.2 : 0.5);
     /* TN0160 Fig. 5: inline connectors stand upright in their holders; each cable runs along the panel below the
        connector rows and turns up into the bottom of its connector; the customer cable leaves from the top */
-    const hx = h.x + hs * GUIDE_INLINE.out, yl = h.y - GUIDE_INLINE.below - ((h.n || 0) % 2 ? 0 : 65) + oy * 0.3;
+    /* two rows 65 mm apart: every cable runs below the LOWER row, never through the connectors of its neighbours */
+    const lowRow = !!h.n && !(rack.holders || []).some(o => Math.abs(o.x - h.x) < 2 && o.y < h.y - 20 && o.y > h.y - 90);
+    const hx = h.x + hs * GUIDE_INLINE.out, yl = h.y - GUIDE_INLINE.below - (lowRow ? 0 : 65) + oy * 0.3;
     a.legs.forEach(([r, t, pts]) => leg(r, t, pts));
     if (G.directPanel) {   /* panels beside the device column: along the post clamps straight to the panel */
-      leg('Run along the vertical cable clamps on the rack post to the height of the panel.', 'TN0163',
+      leg(along + ' to the height of the panel.', 'TN0163',
         [[a.post + ox, a.y, zc], [a.post + ox, yl, zc]]);
       leg('Cross to the vertical bracket at the side of the panels and tie the bundle to it.', 'TN0160',
         [[a.post + ox, yl, zc], [rx, yl, zc]]);
@@ -452,10 +482,10 @@ function guideRoute(rack, cable, lane) {
     }
     leg('Run the cable along the panel below the connector rows, turn it up into the bottom of the inline connector and snap the connector upright into its holder on the Signal Inter-Connection Panel' + (h.panel ? ' (Panel ' + h.panel + ', H' + h.n + (h.pn ? ', cable ' + h.pn : '') + ')' : '') + ' (' + h.pad + ' mm silicone pad: ' + (h.pad === 2 ? 'power' : 'communication') + ' connector).' +
       (h.extra ? ' The CAD panel has no free holder for this one: confirm its position with AYK.' : ''), cable.holderTn || cable.tn[0],
-      [[rx, yl, zc], [hx, yl, zc], [hx, yl, h.z], [hx, h.y, h.z]], { holder: true, extra: h.extra || undefined, side: hs });
+      [[rx, yl, zc], [hx, yl, zc], [hx, yl, h.z], [hx, h.y, h.z]], { holder: true, pad: h.pad, extra: h.extra || undefined, side: hs });
     const T = rack.trunk, up = h.y + GUIDE_INLINE.half + 45;
     leg(cable.customer || 'Customer cable.', cable.holderTn || cable.tn[0], T
-      ? [[hx, h.y, h.z], [hx, up, h.z], [hx + hs * 25, up, h.z], [T.x, up, T.z], [T.x, T.y0 + 40, T.z], [T.x + hs * 260, T.y0 - 40, T.z + 160]]
+      ? [[hx, h.y, h.z], [hx, up, h.z], [hx + hs * 45, up, h.z], [T.x, up, T.z], [T.x, T.y0 + 40, T.z], [T.x + hs * 260, T.y0 - 40, T.z + 160]]
       : guideCustomerOut(hx, h, hs), { customer: true });
     return legs;
   }
@@ -466,13 +496,13 @@ function guideRoute(rack, cable, lane) {
   const b = exitFrom(cable.to, pa[0], sidePosts(guidePart(rack, cable.to.dev)).indexOf(a.post) >= 0 ? a.post : undefined);
   a.legs.forEach(([r, t, pts]) => leg(r, t, pts));
   if (a.post === b.post) {
-    leg('Run along the vertical cable clamps on the rack post.', 'TN0160', [[a.post + ox, a.y, zc], [b.post + ox, b.y, zc]]);
+    leg(along + '.', 'TN0160', [[a.post + ox, a.y, zc], [b.post + ox, b.y, zc]]);
   } else {
     const rail = guideNearest(rails, a.y) + oy;
-    leg('Run along the vertical cable clamp to the horizontal fixing bracket.', 'TN0160', [[a.post + ox, a.y, zc], [a.post + ox, rail, zc]]);
-    leg('Fix the cable along the horizontal fixing bracket (flat face towards the inside of the rack).', 'TN0163',
+    leg(G.clampX ? along + ', to the bar where the cable crosses to the next column.' : 'Run along the vertical cable clamp to the horizontal fixing bracket.', 'TN0160', [[a.post + ox, a.y, zc], [a.post + ox, rail, zc]]);
+    leg(G.clampX ? 'Cross behind the rack post at the height of the cross bar and tie the cable to the bars on both sides.' : 'Fix the cable along the horizontal fixing bracket (flat face towards the inside of the rack).', 'TN0163',
       [[a.post + ox, rail, zc], [a.post + ox, rail, G.zBracket + oz], [b.post + ox, rail, G.zBracket + oz], [b.post + ox, rail, zc]]);
-    leg('Run along the vertical cable clamp to the destination.', 'TN0160', [[b.post + ox, rail, zc], [b.post + ox, b.y, zc]]);
+    leg(G.clampX ? along + ', to the destination.' : 'Run along the vertical cable clamp to the destination.', 'TN0160', [[b.post + ox, rail, zc], [b.post + ox, b.y, zc]]);
   }
   /* destination end: same rules, walked towards the port */
   const dest = cable.to.dev;
@@ -573,4 +603,4 @@ function guideDeviceCables(cables, dev) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { guideCableOD, GUIDE_INLINE, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };
+if (typeof module !== 'undefined') module.exports = { guideCableOD, GUIDE_INLINE, guideHolderX, guideInlineRadius, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };

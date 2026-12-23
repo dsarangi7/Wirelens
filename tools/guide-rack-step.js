@@ -11,6 +11,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const GD = require('../js/guide-data.js');
 
 const r1 = v => Math.round(v * 10) / 10;
 const cx = b => (b[0] + b[3]) / 2, cy = b => (b[1] + b[4]) / 2, cz = b => (b[2] + b[5]) / 2;
@@ -101,9 +102,10 @@ module.exports = function buildFromStep(src, name, C, ROOT) {
   const plate = one(/P4591901/)[0].box;
   const holders = one(/^P4302201/).map(h => h.box)
     .sort((a, b) => cy(a) - cy(b) > 20 ? 1 : cy(b) - cy(a) > 20 ? -1 : cz(b) - cz(a))   /* lower row first, front first */
-    .map(b => ({ x: r1(cx(b)), y: r1(cy(b)), z: r1(cz(b)) }));
+    .map(b => ({ box: b, y: r1(cy(b)), z: r1(cz(b)) }));
   const W = Math.max(...all(/^Rack Vertical/).map(b => b.box[3]));
   const side = cx(plate) > W / 2 ? 1 : -1;
+  holders.forEach((h, i) => { holders[i] = { x: GD.guideHolderX(h.box, side), y: h.y, z: h.z }; });
   const trunkB = all(/Cable_Trunk_06/).map(b => b.box).sort((a, b) => b[5] - a[5])[0];
   const rearPost = all(/^P4578001/).map(b => b.box).sort((a, b) => a[0] - b[0]);
   const botTray = all(/^P4473601/)[0].box, topTray = all(/^P4473501/)[0].box;

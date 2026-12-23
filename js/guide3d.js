@@ -113,6 +113,8 @@ const MAT = {
 /* Simplified geometry (boxes from the DXF + generated rear hardware) lives in
  * `simple`; the real SolidWorks model, when the rack has one, in `cad`. */
 const simple = new THREE.Group(); scene.add(simple);
+/* panel holder: a saddle, closed on the outside (side = +1 / -1), the connector stands inside it */
+const clip = (x, y, z, side) => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.0178, 0.003, 8, 18, Math.PI), MAT.holder); m.rotation.set(Math.PI / 2, 0, side > 0 ? -Math.PI / 2 : Math.PI / 2); m.scale.z = 3; m.position.set(x, y, z); return m; };
 const cad = new THREE.Group(); cad.visible = false; scene.add(cad);
 const PICK_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 });
 const box = (w, h, d, mat, x, y, z, parent) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); (parent || simple).add(m); return m; };
@@ -333,7 +335,7 @@ function buildRack(rack) {
   }
   /* vertical bracket beside the panel */
   if (!rack.composite) box(0.02, 1.85, 0.02, MAT.bracket, G.panelRiserX * MM, 0.93, (G.zClamp - 25) * MM);
-  for (const h of rack.holders || []) box(0.035, 0.024, 0.052, MAT.holder, h.x * MM, h.y * MM, h.z * MM);
+  for (const h of rack.holders || []) { const s = h.side || SIDE; simple.add(clip((h.x + s * GUIDE_INLINE.out) * MM, h.y * MM, h.z * MM, s)); }   /* the CAD model has its own */
   /* front linework from the DXF */
   simple.add(frontLines(rack));
   /* module names on their front faces (racks whose modules carry drawing names, e.g. S1-M1) */
@@ -480,9 +482,10 @@ function buildCables() {
       if (leg.holder) {             /* inline connector in its holder */
         const end = v3(leg.holderAt === 'start' ? leg.pts[0] : leg.pts[leg.pts.length - 1]);
         /* upright in its holder, flat on the panel (TN0160 Fig. 5): AYK cable in at the bottom, customer cable out at the top */
-        const conn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, GUIDE_INLINE.half * 2 * MM, 16), MAT.conn); conn.position.copy(end); grp.add(conn);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0135, 0.0022, 6, 20), new THREE.MeshBasicMaterial({ color: leg.extra ? 0xf59e0b : 0x22c55e })); ring.rotation.x = Math.PI / 2; ring.position.copy(conn.position); grp.add(ring);
-        if (!state.rack.holders) box(0.02, 0.03, 0.03, MAT.holder, end.x - 0.012, end.y - 0.022, end.z);
+        const cr = guideInlineRadius(leg.pad || (c.holder && c.holder.pad)) * MM;
+        const conn = new THREE.Mesh(new THREE.CylinderGeometry(cr, cr, GUIDE_INLINE.half * 2 * MM, 20), MAT.conn); conn.position.copy(end); grp.add(conn);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(cr + 0.001, 0.0016, 6, 20), new THREE.MeshBasicMaterial({ color: leg.extra ? 0xf59e0b : 0x22c55e })); ring.rotation.x = Math.PI / 2; ring.position.copy(conn.position); ring.position.y += 0.025; grp.add(ring);   /* just above the holder */
+        if (!state.rack.holders) scene.add(clip(end.x, end.y, end.z, leg.side || SIDE));
       }
       grp.traverse(o => { if (o.isMesh && o.material === mat) { o.userData = { type: 'cable', id: c.id, leg: i }; pickables.push(o); } });
       scene.add(grp);
