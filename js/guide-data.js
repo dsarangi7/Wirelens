@@ -68,6 +68,19 @@ const GUIDE_CATS = {
   valve: { label: 'Master valve line', color: '#eab308' },
 };
 
+/* Outside diameter in mm, so the model shows each cable as thick as it is: cable.od, else the "OD …" of its cable spec
+ * (a range gives its middle, a tolerance is ignored), else the usual size of its category. */
+const GUIDE_CABLE_OD = { dc: 18.5, acP: 10.5, acB: 10.5, comm: 8, estop: 7, ext: 8, hvil: 7, valve: 7 };
+function guideCableOD(c) {
+  if (c.od) return c.od;
+  const facts = c.facts || [], texts = facts.filter(f => /spec/i.test(f[0])).concat(facts).map(f => String(f[1])).concat(c.part || '', c.supply || '');
+  for (const t of texts) {
+    const m = /\bOD\s*(\d+(?:\.\d+)?)(?:\s*(?:mm)?\s*[-–]\s*(\d+(?:\.\d+)?))?/.exec(t); if (!m) continue;
+    const d = m[2] ? (+m[1] + +m[2]) / 2 : +m[1]; if (d >= 3 && d <= 40) return d;
+  }
+  return GUIDE_CABLE_OD[c.cat] || 8;
+}
+
 /* Port LABELS are the names printed on the hardware / technote panel figures
  * (TN0159 Fig. 2, TN0160 SSC rear panel, TN0163 MSM rear panel), character for
  * character: e.g. 'Ext-HVIL', 'RemotE', 'Ex.FanFB', 'SSC 1P', 'AC PowerIn B'.
@@ -341,6 +354,26 @@ function guideRoute(rack, cable, lane) {
     const post = force != null ? force : sidePosts(dev)[goLeft ? 0 : 1];
     /* slot routing (3D CAD racks): the run behind a device stays in its own slot */
     const zb = (G.slotRouting && dev.z0 != null ? dev.z0 - 45 : G.zBracket) + oz, zc = G.zClamp + oz;
+    /* cross plate with round cable-protection grommets behind the device (TN0160 Fig. 1 / 2), measured in the rack's 3D model:
+       dev.holes[port] = {x, y, z, n} is the hole this cable leaves through, dev.holePlate = {of: number of holes, zr: z behind the
+       plate}, dev.loopZ = z of the fixing clips at the front edge. Up from the port, over the top to the clips, back to the
+       hole, through it, and behind the plate to the clamp on the post. Racks without measured holes keep the rules below. */
+    const hole = dev.holes && dev.holes[ref.port];
+    if (hole && G.slotRouting && (dev.kind === 'msm' || dev.kind === 'ssc')) {
+      const K = dev.kind.toUpperCase(), tn = dev.kind === 'msm' ? 'TN0163' : 'TN0160', xa = p[0] + ox * 0.3, hx = hole.x + ox * 0.3, hy = hole.y + oy * 0.3;
+      const top = Math.min(dev.y1 + 30 + oy * 0.3, (dev.slotTop || 1e9) - 5), zf = (dev.loopZ != null ? dev.loopZ : dev.z1 - 70) - (l % 5) * 7;
+      const zr = Math.min(dev.holePlate.zr + oz, zc), px = post + ox;
+      return { post: post, y: hy, legs: [
+        ['Route the cable from the rear ' + K + ' port straight up to the top of the ' + K + '.', tn, [p, [p[0], p[1], zb], [p[0], top, zb]]],
+        ['Loop it over the top of the ' + K + ': forward to the fixing clips at the front edge, across, and back to the rear. ' + (dev.kind === 'msm'
+          ? 'Fix it only at the clip; leave the sections before and after unfixed, so the MSM can be removed for maintenance.' : 'Fix it to the clips and to the slotted rails on the top.'), tn,
+          [[p[0], top, zb], [xa, top, zb], [xa, top, zf], [hx, top, zf], [hx, top, zb]]],
+        ['Pass it through the round cable-protection grommet in the cross plate behind the ' + K + ': hole ' + hole.n + ' of ' + dev.holePlate.of + ', counted from the left seen from the rear.', 'TN0160',
+          [[hx, top, zb], [hx, hy, hole.z + 40], [hx, hy, zr]]],
+        ['Behind the plate, lead the cable to the cable clamp on the ' + (goLeft ? 'right' : 'left') + ' post (seen from the rear) and tie it. Keep it smooth: not sharply bent, pulled tight or touching other parts.', 'TN0160',
+          [[hx, hy, zr], [px, hy, zc]]],
+      ] };
+    }
     if (dev.kind === 'msm' && G.slotRouting) {
       /* same loop as the SSC (TN0160 Fig. 1/2), which is also TN0163's service loop over the top of the MSM:
          up from the rear port, forward over the top to the front edge, across, back to the rear on the post side */
@@ -443,8 +476,8 @@ function guideRoute(rack, cable, lane) {
   }
   /* destination end: same rules, walked towards the port */
   const dest = cable.to.dev;
-  reverse(b).forEach(([r, t, pts], i, all) => leg('At ' + dest + ': ' + (i === all.length - 1 && /^Route the cable from the rear SSC port/.test(r)
-    ? 'come down from the top of the SSC into its rear port.' : r.charAt(0).toLowerCase() + r.slice(1)), t, pts));
+  reverse(b).forEach(([r, t, pts], i, all) => leg('At ' + dest + ': ' + (i === all.length - 1 && /^Route the cable from the rear (SSC|MSM) port/.test(r)
+    ? 'come down from the top of the ' + guidePart(rack, dest).kind.toUpperCase() + ' into its rear port.' : r.charAt(0).toLowerCase() + r.slice(1)), t, pts));
   return legs;
 }
 
@@ -540,4 +573,4 @@ function guideDeviceCables(cables, dev) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { GUIDE_INLINE, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };
+if (typeof module !== 'undefined') module.exports = { guideCableOD, GUIDE_INLINE, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };

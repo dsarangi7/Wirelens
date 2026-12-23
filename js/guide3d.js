@@ -450,7 +450,7 @@ class SubCurve extends THREE.Curve {
 }
 function tube(curve, radius, mat) {
   const len = curve.getLength();
-  return new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(6, Math.ceil(len / 0.015)), radius, 8, false), mat);
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(6, Math.ceil(len / 0.015)), radius, radius > 0.007 ? 12 : 8, false), mat);
 }
 
 function buildCables() {
@@ -459,7 +459,7 @@ function buildCables() {
     const legs = guideRoute(state.rack, c, lanes.get(c.id));
     state.routes.set(c.id, legs);
     const color = new THREE.Color(GUIDE_CATS[c.cat].color);
-    const radius = c.cat === 'dc' ? 0.007 : c.cat === 'comm' || c.cat === 'ext' ? 0.0035 : 0.0045;
+    const radius = guideCableOD(c) / 2 * MM;      /* real outside diameter (cable spec) */
     const list = [];
     legs.forEach((leg, i) => {
       const curve = roundedCurve(leg.pts, 0.03);
@@ -468,7 +468,7 @@ function buildCables() {
       if (leg.customer) {           /* customer-made cable: dashed */
         const n = Math.max(4, Math.round(curve.getLength() / 0.04));
         const dashes = [];
-        for (let s = 0; s < n; s += 2) dashes.push(tube(new SubCurve(curve, s / n, Math.min(1, (s + 1) / n)), radius * 1.4, mat).geometry);
+        for (let s = 0; s < n; s += 2) dashes.push(tube(new SubCurve(curve, s / n, Math.min(1, (s + 1) / n)), Math.max(radius, 0.0055), mat).geometry);
         grp.add(new THREE.Mesh(mergeGeometries(dashes), mat));      /* one object per cable, not per dash */
         const tag = document.createElement('div'); tag.className = 'lbl panel'; tag.textContent = c.to.ext;
         const o = new CSS2DObject(tag); o.position.copy(v3(leg.pts[leg.pts.length - 1])); o.visible = false; grp.add(o); grp.userData.tag = o;
@@ -793,16 +793,25 @@ function portLabel(dev, port) {
   const t = (GUIDE_REAR_PORTS[p.kind] || []).find(x => x.id === port);
   return t ? t.label : port;
 }
+/* info card: the arrow at its top right folds the whole panel down to title, player and current step; the "Cable details"
+   drop-down holds the facts table. Both choices are remembered on this computer. */
+const cardMem = {};
+const cardPref = (k, v) => { if (v !== undefined) cardMem[k] = !!v; try { if (v !== undefined) localStorage.setItem('wirelens.card.' + k, v ? '1' : '0'); else if (!(k in cardMem)) cardMem[k] = localStorage.getItem('wirelens.card.' + k) === '1'; } catch (e) { /* no storage */ } return !!cardMem[k]; };
+const foldBtn = () => { const m = $('card').classList.contains('min'); return `<button class="btn fold" id="minBtn" aria-expanded="${!m}" aria-label="${m ? 'Open the panel' : 'Fold the panel'}" title="${m ? 'Open the panel' : 'Fold the panel'}">${m ? '▾' : '▴'}</button>`; };
+function wireFold() {
+  $('minBtn').onclick = () => { cardPref('min', $('card').classList.toggle('min')); $('minBtn').outerHTML = foldBtn(); wireFold(); $('minBtn').focus(); resize(); };
+}
 function renderCard() {
   const c = state.sel, card = $('card');
   if (!c) { card.hidden = true; resize(); return; }
   const wasHidden = card.hidden;
   const legs = state.routes.get(c.id), cat = GUIDE_CATS[c.cat], conn = GUIDE_CONNECTORS[c.conn] || {};
-  card.hidden = false;
-  card.innerHTML = (state.back ? `<button class="btn backbtn" id="backBtn">← ${esc(state.back.kind === 'dev' ? 'All harnesses on ' + state.back.key : 'Kit ' + state.back.key + ' (×' + state.back.ids.length + ')')}</button><br>` : '') + `
+  card.hidden = false; card.classList.toggle('min', cardPref('min'));
+  card.innerHTML = foldBtn() + (state.back ? `<button class="btn backbtn" id="backBtn">← ${esc(state.back.kind === 'dev' ? 'All harnesses on ' + state.back.key : 'Kit ' + state.back.key + ' (×' + state.back.ids.length + ')')}</button><br>` : '') + `
     <span class="badge" style="color:${cat.color}">${esc(cat.label)}</span>
     <h2>${esc(c.title)}</h2>
     <div class="sub">${esc(endName(c.from))} → ${esc(endName(c.to))}</div>
+    <details class="more" id="cardMore"${cardPref('details') ? ' open' : ''}><summary>Cable details<small>${esc(conn.name || c.conn)}</small></summary>
     <dl class="kv">
       <dt>Cable</dt><dd>${esc(c.part)}</dd>
       <dt>Connector</dt><dd>${esc(conn.name || c.conn)}</dd>
@@ -811,15 +820,14 @@ function renderCard() {
       <dt>AYK supplies</dt><dd>${esc(c.supply)}</dd>
       ${c.customer ? `<dt>Customer</dt><dd>${esc(c.customer)}</dd>` : ''}
       <dt>Technotes</dt><dd>${c.tn.map(t => esc(t + ' ' + (TECHNOTES[t] || ''))).join('<br>')}</dd>
-    </dl>
+    </dl></details>
     <div class="player">
       <button class="btn" id="prev" aria-label="Previous step">◀</button>
       <button class="btn${state.playing ? ' on' : ''}" id="playBtn">${state.playing ? 'Pause' : (state.step >= legs.length - 1 ? 'Replay' : 'Play route')}</button>
       <button class="btn" id="next" aria-label="Next step">▶</button>
       <span class="speed" role="group" aria-label="Speed">${Object.keys(SPEEDS).map(k => `<button class="btn sp${k === speed ? ' on' : ''}" data-speed="${k}" aria-pressed="${k === speed}">${k === 'slow' ? 'Slow' : k === 'fast' ? 'Fast' : 'Normal'}</button>`).join('')}</span>
       <span class="grow"></span>
-      <span style="color:var(--muted);font-size:12px">Step ${state.step + 1} of ${legs.length}</span>
-      <button class="btn mob" id="minBtn" aria-label="Show more or less">${card.classList.contains('min') ? '▴' : '▾'}</button>
+      <span style="color:var(--muted);font-size:12px;white-space:nowrap" title="Step ${state.step + 1} of ${legs.length}">${state.step + 1} / ${legs.length}</span>
       <button class="btn" id="close" aria-label="Close">✕</button>
     </div>
     <ol class="steps">${legs.map((l, i) => `<li data-i="${i}" class="${i === state.step ? 'cur' : i < state.step ? 'done' : ''}${l.customer ? ' cust' : ''}">${esc(l.rule)}<span class="tn">${esc(l.tn)}</span></li>`).join('')}</ol>`;
@@ -828,7 +836,7 @@ function renderCard() {
   $('playBtn').onclick = () => { if (state.playing) play(false); else { if (state.step >= legs.length - 1) setStep(0); else if (sparkT >= 1) sparkT = 0; play(true); } };
   $('close').onclick = () => { play(false); selectCable(null); };
   if ($('backBtn')) $('backBtn').onclick = () => openGroup(state.back);
-  $('minBtn').onclick = () => { card.classList.toggle('min'); $('minBtn').textContent = card.classList.contains('min') ? '▴' : '▾'; resize(); };
+  wireFold(); $('cardMore').ontoggle = () => cardPref('details', $('cardMore').open);
   card.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { setSpeed(b.dataset.speed); b.parentNode.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
   card.querySelectorAll('.steps li').forEach(li => li.onclick = () => { play(false); setStep(+li.dataset.i); });
   const cur = card.querySelector('.steps li.cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
@@ -839,7 +847,7 @@ function renderPortCard(u) {
   const using = state.cables.filter(c => (c.from.dev === u.dev && c.from.port === u.port) || (c.to.dev === u.dev && c.to.port === u.port));
   const note = GUIDE_PORT_NOTES[u.kind + '.' + u.port] || (u.kind === 'msm' && /^SSC\dB$/.test(u.port) ? GUIDE_PORT_NOTES['msm.SSCxB'] : '');
   const conn = GUIDE_CONNECTORS[u.conn];
-  const card = $('card'); card.hidden = false;
+  const card = $('card'); card.hidden = false; card.classList.remove('min');
   card.innerHTML = `<span class="badge" style="color:var(--blue)">Port</span><h2>${esc(u.dev)} · ${esc(u.label)}</h2>
     <div class="sub">${esc(conn ? conn.name : u.conn)}</div>
     ${using.length ? '<p style="margin:0 0 6px">Cable on this port:</p>' + using.map(c => `<button class="item" data-id="${c.id}"><i style="background:${GUIDE_CATS[c.cat].color}"></i><span>${esc(c.title)}<small>${esc(c.part)}</small></span></button>`).join('')
@@ -939,7 +947,7 @@ function groupRows(g) {
 }
 function renderGroupCard() {
   const g = state.group, card = $('card'); if (!g) return;
-  const wasHidden = card.hidden; card.hidden = false;
+  const wasHidden = card.hidden; card.hidden = false; card.classList.toggle('min', cardPref('min'));
   const rows = groupRows(g), total = rows.reduce((n, r) => n + r.h.length, 0), numbered = rows.filter(r => r.h.harness).length;
   let head;
   if (g.kind === 'dev') {
@@ -959,16 +967,16 @@ function renderGroupCard() {
     const what = g.kind === 'dev' ? `${esc(portLabel(g.key, here.port))} → ${esc(endName(other(r)))}` : `${esc(endName(r.c.from))} → ${esc(endName(r.c.to))}`;
     return `<tr data-id="${esc(r.c.id)}"><td class="h">${esc(r.h.harness || (g.kind === 'kit' && /^T\d/.test(g.key) ? g.key : '–'))}${r.h.assumed ? '*' : ''}</td><td><i style="background:${GUIDE_CATS[r.c.cat].color}"></i>${what}<small>${esc(r.c.part)}</small></td><td class="n">${r.h.length.toLocaleString('en-US')}</td></tr>`;
   }).join('');
-  card.innerHTML = head + `<div class="player"><button class="btn${state.showTags ? ' on' : ''}" id="tagBtn" aria-pressed="${state.showTags}">Numbers on model</button>
+  card.innerHTML = foldBtn() + head + `<div class="player"><button class="btn${state.showTags ? ' on' : ''}" id="tagBtn" aria-pressed="${state.showTags}">Numbers on model</button>
       <button class="btn" id="gCsv">Download CSV</button><span class="grow"></span>
-      <button class="btn mob" id="minBtn" aria-label="Show more or less">${card.classList.contains('min') ? '▴' : '▾'}</button><button class="btn" id="close" aria-label="Close">✕</button></div>
+      <button class="btn" id="close" aria-label="Close">✕</button></div>
     <table class="gtable"><thead><tr><th>Harness</th><th>${g.kind === 'dev' ? 'Port here → other end' : 'From → To'}</th><th style="text-align:right">mm</th></tr></thead><tbody>${body}</tbody></table>
     <p style="color:var(--muted);font-size:11.5px;margin:4px 0 0">Click a row for its step-by-step route. Lengths: route in this guide, no bend allowance.</p>`;
   card.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => selectCable(tr.dataset.id, { back: g }));
   $('tagBtn').onclick = () => { state.showTags = !state.showTags; try { localStorage.setItem('wirelens.tags', state.showTags ? '1' : '0'); } catch (e) { /* ignore */ } renderGroupCard(); applyHighlight(); };
   $('gCsv').onclick = () => downloadCsv(rows.map(r => r.h), '_' + g.key.replace(/[^\w.-]+/g, '_'));
   $('close').onclick = closeGroup;
-  $('minBtn').onclick = () => { card.classList.toggle('min'); $('minBtn').textContent = card.classList.contains('min') ? '▴' : '▾'; resize(); };
+  wireFold();
   if (wasHidden) resize();
 }
 /* Kit tab: harness types with quantities */

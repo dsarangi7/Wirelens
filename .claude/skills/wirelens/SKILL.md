@@ -7,7 +7,7 @@ description: Build and extend Wirelens, the interactive 3D customer wiring guide
 
 Project root: `G:\WiringTool\Wirelens` (copied from WireFlow's `wiring-guide.html`).
 Run: `python -m http.server 8090 --bind 127.0.0.1` in the root, then open `http://127.0.0.1:8090/?rack=<id>`.
-Test: `node tests/guide.test.js` (73 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
+Test: `node tests/guide.test.js` (76 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
 
 ## Conventions
 - Pure front end, no build. Classic script `js/guide-data.js` (globals, `module.exports` for Node) loads before the ES module `js/guide3d.js`.
@@ -53,11 +53,17 @@ Port labels in the UI, cable titles, cards and tooltips must be the names **prin
 ## Routing rules (`guideRoute`, legs = {rule, tn, pts, holder?, customer?})
 - **MSM (TN0163):** service loop over the top, fixed only at the loop-back clip, then the horizontal fixing bracket.
 - **SSC (TN0160):** up from the rear port, over the top, down the side bracket nearest the destination, through the grommet, to that side's clamp.
+- **Grommet holes (owner, 23 Dec 2026, TN0160 Fig. 1 / 2):** MSM and SSC wires go through the round grommet holes of the cross plate behind the
+  device where the rack has them: `part.holes[port] = {x, y, z, n}`, `part.holePlate = {of, zr}`, `part.loopZ` (front clips). Opt-in: racks
+  without `holes` keep the rules above.
+- **Signal panel (owner's photo):** the AYK bundle comes over the panel's top edge, down the outer face in front of the connectors, round the bend
+  formers and up into each connector; customer cables leave at the top. Project builders precompute it as `cable.legs`.
 - **ACDP (TN0159):** to the left or right side sheet metal with cable ties.
 - **Between devices:** vertical clamps on the posts. The two ends share a post when they can. Otherwise use the horizontal bracket or tray at the nearest rail. The destination end gets the same rules reversed, prefixed "At <dev>:".
 - **To the customer:** down the clamps, along the bottom panel, up the riser beside the panel, into the holder, then the customer cable (down the cable trunk on 3D racks).
 - **3D racks (`geom.slotRouting`):** runs behind a device use z = rear face − 45 and stay under `slotTop` (the part above). The modules plug into the rear cooling ducts, so there is no space behind them. Vertical runs at `zClamp` on the rear posts. Horizontal runs in the bottom or top rear tray (`geom.rails`).
 - Lanes (`guideLanes`) offset parallel cables by ±9 mm.
+- Thickness: `guideCableOD(cable)` = `cable.od`, else the "OD …" in its Cable spec, else by category (DC 18.5, comm 8 mm); the viewer draws that.
 
 ## Rack data (`assets/guide/<id>.json`)
 - Common fields: `{name, source, width, height, columns, parts:[{id,kind,x0,y0,x1,y1}], lines, circles}`.
@@ -149,6 +155,8 @@ DXF fallback (front view only): `node tools/make-guide-rack.js <dxf> <id> --scal
 - Offline zips carry confidential data out of the login: they are only behind it on the server; the README in each says so.
 
 ## Device view and harness kit
+- Info card: the arrow at its top right folds the panel to title + player + current step; "Cable details" is a drop-down, closed by default.
+  Both remembered (`wirelens.card.min` / `.details`). Bump the `?v=` numbers of the scripts in `index.html` when they change.
 - Device view: click a device (invisible pick boxes from part boxes; cables/ports on its face win), search its name, or
   `#dev=<id>`. All its cables lit together, harness tags, running lights, card with port → other end and lengths.
   Engine `guideDeviceCables`. A cable opened from a group gets a "← back" button.

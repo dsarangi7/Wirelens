@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const D = new Function(fs.readFileSync(path.join(ROOT, 'js', 'guide-data.js'), 'utf8') +
-  '\nreturn { GUIDE_INLINE, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo, guideKits, guideDeviceCables };')();
+  '\nreturn { GUIDE_INLINE, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_REAR_PORTS, GUIDE_CATS, GUIDE_CONNECTORS, guideGeom, guidePortPos, guideCables, guideRoute, guideLanes, guidePart, guidePosts, guideHarnesses, guideHarnessNo, guideKits, guideDeviceCables, guideCableOD };')();
 const rack = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'guide', 's10195.json'), 'utf8'));
 
 let passed = 0; const failed = [];
@@ -200,6 +200,21 @@ ok('racks: label without fields splits into project and title, "· local" droppe
 ok('racks: explicit project / group / title win', nav[0].groups.map(g => g.name).join() === 'Racks,Battery racks' && nav[0].groups[1].racks[0].title === 'Type B');
 ok('racks: search matches title, group or description, case-insensitive', NAV.rackGroups(navDemo, 'ssc').length === 1 && NAV.rackGroups(navDemo, 'BATTERY')[0].groups[0].racks[0].id === 'c' && NAV.rackGroups(navDemo, 'zzz').length === 0);
 ok('racks: every published rack has a project, group and title, and its JSON exists', pubList.every(x => x.project && x.group && x.title && fs.existsSync(path.join(__dirname, '..', 'assets', 'guide', x.id + '.json'))));
+
+/* ---------- cable thickness and grommet holes ---------- */
+{
+  const od = (cat, spec, x) => D.guideCableOD(Object.assign({ cat, facts: spec ? [['Bend radius', '10 × OD = R80'], ['Cable spec', spec]] : [] }, x || {}));
+  ok('cable thickness: from the spec text (max, range, tolerance), an explicit od first, else by category', od('dc', '1×95 mm², OD 18.5 mm max') === 18.5 && od('acP', '3×1.5 mm², OD 9–12 mm') === 10.5 &&
+    od('comm', 'OD 8.0 ± 0.5 mm') === 8 && od('estop', 'OD 5-9 mm. Pin 1') === 7 && od('dc', '', { od: 22 }) === 22 && od('dc') === 18.5 && od('comm') === 8 && Object.keys(D.GUIDE_CATS).every(k => od(k) > 4));
+  const r1 = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'guide', 's10195-r1.json'), 'utf8')), cs = D.guideCables(r1), ln = D.guideLanes(cs);
+  const c = cs.find(x => x.cat === 'comm' && D.guidePart(r1, x.to.dev).kind === 'ssc' && D.guidePart(r1, x.from.dev).kind === 'msm'), pts = r => D.guideRoute(r, c, ln.get(c.id));
+  const before = JSON.stringify(pts(r1)), h = JSON.parse(JSON.stringify(r1)), holes = [];
+  for (const e of [c.from, c.to]) { const d = D.guidePart(h, e.dev), q = D.guidePortPos(h, e); const o = { x: q[0] + 60, y: d.y1 - 25, z: d.z0 - 20, n: 4 }; d.holes = { [e.port]: o }; d.holePlate = { of: 7, zr: d.z0 - 60 }; d.loopZ = d.z1 - 30; holes.push(o); }
+  const legs = pts(h), segs = legs.flatMap(l => l.pts.slice(1).map((b, i) => [l.pts[i], b]));
+  const through = o => segs.some(([a, b]) => { if ((a[2] - o.z) * (b[2] - o.z) >= 0) return false; const k = (o.z - a[2]) / (b[2] - a[2]); return Math.hypot(a[0] + (b[0] - a[0]) * k - o.x, a[1] + (b[1] - a[1]) * k - o.y) < 14; });
+  ok('grommet holes: a rack with measured holes sends the cable through its hole at both ends, and the steps name it', holes.every(through) && legs.filter(l => /hole 4 of 7, counted from the left seen from the rear/.test(l.rule)).length === 2);
+  ok('grommet holes: the route stays in one piece; racks without holes keep the old rules', legs.every((l, i) => !i || l.pts[0].every((v, k) => Math.abs(v - legs[i - 1].pts[legs[i - 1].pts.length - 1][k]) < 0.01)) && !/hole \d of/.test(before) && JSON.stringify(pts(r1)) === before);
+}
 
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ':\n  ' + failed.join('\n  ') : 'Guide tests passed: ' + passed));
 process.exitCode = failed.length ? 1 : 0;

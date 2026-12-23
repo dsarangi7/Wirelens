@@ -13,7 +13,7 @@ Pure front end, no build step: `index.html` + `js/guide-data.js` (rules, router,
 ## Run and test
 ```powershell
 python -m http.server 8090 --bind 127.0.0.1      # in the repo root; open http://127.0.0.1:8090/?rack=<id>
-node tests/guide.test.js                           # must stay green (73+ checks)
+node tests/guide.test.js                           # must stay green (76+ checks)
 node tests/admin.test.js                           # admin service (users file editor, BOM routes), 13 checks
 node tests/shrink-glb.test.js                      # model compression + local three.js files
 node tests/offline.test.js                         # offline copy builder + runtime (pack check needs npm install in tools/offline)
