@@ -247,6 +247,20 @@ ok('racks: every published rack has a project, group and title, and its JSON exi
   const low = h => D.guideRoute(R, { ...ext1[0], legs: undefined, holder: { ...h, pad: 2 } }, 2).find(l => l.holder).pts[0][1];
   ok('panel holders: cables of both rows run below the lower row, whatever the numbering', R.holders.every(h => low(h) < 1000 - D.GUIDE_INLINE.half - 20 && low(h) > 900));
 }
+/* signal panel with cable guides and a tray at each edge: AYK at the rear, customer at the front, from opposite ends (opt-in) */
+{
+  const px = Math.max(...D.guidePosts(r1)), hold = up => ({ x: px + 100, y: 1000, z: -400, n: 1, pad: 2, side: 1, guide: { xt: px + 116, az: -700, ay: 1000 + up * 150, xr: px + 116, cy: 1000 - up * 200, cz: -60, ce: 1000 + up * 150, xi: px - 60, ye: 70, ze: -720, yt: 700 } });
+  const go = (up, more) => { const h = hold(up); Object.assign(h.guide, more); return D.guideRoute(r1, { ...ext1[0], legs: undefined, holder: h }, 0); };
+  const at = up => { const L = go(up), k = L.findIndex(l => l.holder), A = L[k].pts, C = L[k + 1].pts, e = A[A.length - 1]; return { L, A, C, e, from: Math.sign(A[A.length - 2][1] - e[1]), cust: Math.sign(C[1][1] - e[1]), rule: L[k].rule }; };
+  const U = at(1), W = at(-1);
+  ok('guided panel: AYK cable from above and the customer cable from below, or the other way round', U.from === 1 && U.cust === -1 && /DOWN into the top/.test(U.rule) && W.from === -1 && W.cust === 1 && /UP into the bottom/.test(W.rule));
+  ok('guided panel: AYK cable in the rear tray, customer cable in the front tray, both end in the holder', [U, W].every(q => q.A[0][2] === -700 && q.C.some(p => p[2] === -60) && q.L[q.L.length - 1].customer && Math.hypot(q.e[0] - px - 116, q.e[1] - 1000, q.e[2] + 400) < 0.01));
+  ok('guided panel: the legs join up from the port to the connector', [U, W].every(q => q.L.slice(1, -1).every((l, i) => Math.hypot(...l.pts[0].map((v, k) => v - q.L[i].pts[q.L[i].pts.length - 1][k])) < 0.01)));
+  const way = more => { const L = go(1, more); return { y: v => L.some(l => !l.customer && l.pts.some(p => Math.abs(p[1] - v) < 6)), t: L.map(l => l.rule).join(' ') }; };
+  const inner = way({ xi: 1e5 }), brace = way({ xi: 0, yo: 300 }), jog = way({ xi: 0, yj: 240 });
+  ok('guided panel: out just above the bottom beam; from the rack-end post past the diagonal brace (above it, or on its inner side)', inner.y(70) && /along the bottom panel/.test(inner.t) && /just above the bottom beam/.test(inner.t)
+    && brace.y(300) && !brace.y(70) && /above the lowest brace/.test(brace.t) && jog.y(240) && jog.y(70) && /inner side of the diagonal brace/.test(jog.t));
+}
 
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ':\n  ' + failed.join('\n  ') : 'Guide tests passed: ' + passed));
 process.exitCode = failed.length ? 1 : 0;

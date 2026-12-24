@@ -321,6 +321,29 @@ function guideCustomerOut(hx, h, side) {
   return [[hx, h.y, h.z], [hx, up, h.z], [hx + side * 70, up + 20, h.z], [hx + side * 180, up, h.z]];
 }
 
+/**
+ * Signal panel with quarter-round cable guides above and below the connectors and a slotted cable tray at each edge (liquid-cooled
+ * racks): the AYK cable stays in the tray at the REAR edge, the customer cable in the tray at the FRONT edge, and they enter the
+ * inline connector from opposite ends. Opt-in per holder, all in mm: h.guide = {
+ *   xt, az: x and z of the AYK cable in the rear tray; ay: height of its level run to the guide; xr: x of the level runs on the panel;
+ *   cy, cz: height of the customer cable's level run, z in the front tray; ce: height where its drawn end leaves that tray;
+ *   xi: x inside the rack where the bundle rises at the end of the bottom panel; ye, ze: where it passes out over the bottom beam;
+ *   zi: smallest z inside there, clear of the rear post (optional);
+ *   yt: start height of a cable that comes from outside the rack; for cables on the clamps of the rack-end post, when a diagonal brace
+ *   closes the way down: yo = height where they pass out above the brace, or yj = height where they move inwards to xi, past it }.
+ * ay above the holder = the AYK cable goes down into the top of the connector, below = up into its bottom.
+ * @return {{ayk: Array, cust: Array, words: Object}} points from the rear tray to the connector, and from the connector outwards
+ */
+function guidePanelRuns(h, hs) {
+  const g = h.guide, hx = h.x + hs * GUIDE_INLINE.out, up = g.ay > h.y ? 1 : -1, z = h.z;
+  const end = (d, y) => [[g.xr, y, z], [g.xr, h.y + d * 62, z], [hx, h.y + d * 52, z], [hx, h.y, z]];
+  return {
+    ayk: [[g.xt, g.ay - 60, g.az], [g.xr, g.ay, g.az]].concat(end(up, g.ay)),
+    cust: end(-up, g.cy).reverse().concat([[g.xr, g.cy, g.cz], [g.xr, g.ce, g.cz], [g.xr + hs * 70, g.ce, g.cz], [g.xr + hs * 180, g.ce, g.cz]]),
+    words: up > 0 ? { at: 'Above', dir: 'go DOWN into the top', guide: 'above', cust: 'below' } : { at: 'Below', dir: 'go UP into the bottom', guide: 'below', cust: 'above' },
+  };
+}
+
 function guideRoute(rack, cable, lane) {
   /* routes precomputed by a builder (e.g. two racks joined into one bank view) */
   if (cable.legs) return cable.legs.map(l => Object.assign({}, l, { pts: l.pts.map(p => p.slice()) }));
@@ -336,6 +359,18 @@ function guideRoute(rack, cable, lane) {
     const clean = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]) > 0.5);
     if (clean.length >= 2) legs.push(Object.assign({ rule: rule, tn: tn, pts: clean }, extra || {}));
   };
+
+  /* signal panel with guides: up the rear tray, round the guide into the connector, and the customer cable on the other side.
+     from = the points before the rear tray */
+  function guidedPanel(h, hs, tn, from, where) {
+    const g = h.guide, R = guidePanelRuns(h, hs), W = R.words;
+    leg((from.length > 1 ? 'At the end of the rack lead the cable out, ' + where + ', to the outer side of the signal panel and up. ' : '') +
+      'Tie it to the slotted cable tray at the REAR edge of the panel (AYK cables; the tray at the front edge is for the customer cables).', 'TN0160', from.concat([R.ayk[0]]));
+    leg(W.at + ' the connectors turn the cable to the front, lay it round the quarter-round guide ' + W.guide + ' holder ' + (h.n || '') + ', ' + W.dir + ' of the inline connector and snap the connector upright into its holder on the Signal Inter-Connection Panel' +
+      (h.panel ? ' (Panel ' + h.panel + ', H' + h.n + (h.pn ? ', cable ' + h.pn : '') + ')' : '') + ' (' + h.pad + ' mm silicone pad: ' + (h.pad === 2 ? 'power' : 'communication') + ' connector).', tn,
+      R.ayk, { holder: true, pad: h.pad, side: hs });
+    leg((cable.customer || 'Customer cable.') + ' On the panel: in the slotted cable tray at the FRONT edge, round the guide ' + W.cust + ' the holder and into the connector from ' + W.cust + '.', tn, R.cust, { customer: true });
+  }
 
   if (cable.front) { /* TN0162: DC at the front, SSC strip to junction box */
     const a = guidePortPos(rack, cable.from), b = guidePortPos(rack, cable.to);
@@ -353,6 +388,7 @@ function guideRoute(rack, cable, lane) {
 
   if (!cable.from.dev && cable.holder) { /* cable that only passes the panel (e.g. a line from outside the rack) */
     const h = cable.holder, tn = cable.tn[cable.tn.length - 1];
+    if (h.guide) { guidedPanel(h, h.side || side, tn, [[h.guide.xt, h.guide.yt, h.guide.az]]); return legs; }
     const hs = h.side || side, hx = h.x + hs * GUIDE_INLINE.out;
     leg('Snap the inline connector upright into its holder on the Signal Inter-Connection Panel' + (h.panel ? ' (Panel ' + h.panel + ', H' + h.n + ')' : '') + ': the AYK cable enters from below (TN0160 Fig. 5).', tn,
       [[hx, h.y - GUIDE_INLINE.below - 40, h.z], [hx, h.y, h.z]], { holder: true, pad: h.pad, side: hs });
@@ -467,6 +503,18 @@ function guideRoute(rack, cable, lane) {
     const lowRow = !!h.n && !(rack.holders || []).some(o => Math.abs(o.x - h.x) < 2 && o.y < h.y - 20 && o.y > h.y - 90);
     const hx = h.x + hs * GUIDE_INLINE.out, yl = h.y - GUIDE_INLINE.below - (lowRow ? 0 : 65) + oy * 0.3;
     a.legs.forEach(([r, t, pts]) => leg(r, t, pts));
+    if (h.guide) {   /* down to the bottom, out over the bottom beam at the end of the rack and up the outer side (TN0160 Fig. 4 / 5) */
+      const g = h.guide, last = hs > 0 ? a.post > g.xi : a.post < g.xi, px = a.post + ox, out = last && g.yo != null, xs = out ? px : g.xi + ox * 0.2, ye = out ? g.yo + oy * 0.3 : g.ye, yj = g.yj != null ? g.yj + oy * 0.3 : a.y - 60, zi = g.zi != null ? Math.max(zc, g.zi) : zc;
+      if (out) leg('Run down the vertical cable clamps on the rack-end post to just above the lowest diagonal brace.', 'TN0160', [[px, a.y, zc], [px, a.y - 60, zi], [px, ye, zi]]);
+      else if (last) leg('Run down the vertical cable clamps on the rack-end post; near the bottom lead the cable past the inner side of the diagonal brace, down to just above the bottom beam.', 'TN0160',
+        [[px, a.y, zc], [px, a.y - 60, zi], [px, yj, zi], [xs, yj, zi], [xs, ye, zi]]);
+      else {
+        leg('Run down the vertical cable clamps to the bottom panel.', cable.tn[0] === 'TN0159' ? 'TN0160' : 'TN0163', [[a.post + ox, a.y, zc], [a.post + ox, by, zc]]);
+        leg('Route along the bottom panel and secure the cable with the fixing devices (they can be stacked in layers for more cables).', 'TN0163', [[a.post + ox, by, zc], [xs, by, zc], [xs, ye, zi]]);
+      }
+      guidedPanel(h, hs, cable.holderTn || cable.tn[0], [[xs, ye, zi], [xs, ye, g.ze], [g.xt, ye, g.ze], [g.xt, ye + 60, g.az]], out ? 'above the lowest brace' : 'just above the bottom beam');
+      return legs;
+    }
     if (G.directPanel) {   /* panels beside the device column: along the post clamps straight to the panel */
       leg(along + ' to the height of the panel.', 'TN0163',
         [[a.post + ox, a.y, zc], [a.post + ox, yl, zc]]);
@@ -603,4 +651,4 @@ function guideDeviceCables(cables, dev) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { guideCableOD, GUIDE_INLINE, guideHolderX, guideInlineRadius, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };
+if (typeof module !== 'undefined') module.exports = { guideCableOD, GUIDE_INLINE, guideHolderX, guideInlineRadius, guidePanelRuns, guideCustomerOut, guideGeom, GUIDE_PANELS, GUIDE_PANEL_Z, GUIDE_TECHNOTES, GUIDE_GEOM, GUIDE_ASSUMPTIONS, GUIDE_CONNECTORS, GUIDE_CATS, GUIDE_REAR_PORTS, GUIDE_PORT_NOTES, GUIDE_FRONT_PORTS, guidePart, guidePortPos, guideHolder, guideCables, guideRoute, guideLanes, guidePosts, guideRails, guideHarnessNo, guideRouteLength, guideHarnesses, guideKits, guideDeviceCables };

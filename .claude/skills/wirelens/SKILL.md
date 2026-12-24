@@ -7,7 +7,7 @@ description: Build and extend Wirelens, the interactive 3D customer wiring guide
 
 Project root: `G:\WiringTool\Wirelens` (copied from WireFlow's `wiring-guide.html`).
 Run: `python -m http.server 8090 --bind 127.0.0.1` in the root, then open `http://127.0.0.1:8090/?rack=<id>`.
-Test: `node tests/guide.test.js` (76 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
+Test: `node tests/guide.test.js` (87 checks) and `node tests/admin.test.js` (11). Keep them green; add checks for every new rack.
 
 ## Conventions
 - Pure front end, no build. Classic script `js/guide-data.js` (globals, `module.exports` for Node) loads before the ES module `js/guide3d.js`.
@@ -68,6 +68,12 @@ Port labels in the UI, cable titles, cards and tooltips must be the names **prin
 - **ACDP (TN0159):** to the left or right side sheet metal with cable ties.
 - **Between devices:** vertical clamps on the posts. The two ends share a post when they can. Otherwise use the horizontal bracket or tray at the nearest rail. The destination end gets the same rules reversed, prefixed "At <dev>:".
 - **To the customer:** down the clamps, along the bottom panel, up the riser beside the panel, into the holder, then the customer cable (down the cable trunk on 3D racks).
+- **Signal panel with cable guides** (updated panel of the liquid-cooled racks, owner's picture Dec 2026), opt-in per cable: `cable.holder.guide`
+  (fields: comment of `guidePanelRuns` in `js/guide-data.js`). AYK cables come from the BOTTOM on the outer side, in the slotted tray at the REAR
+  edge, run level to the quarter-round guide of their holder and enter the connector; the customer cable uses the tray at the FRONT edge and the
+  other end of the connector. Seen from outside a left-end panel: AYK from above, customer from below. The panel part is point symmetric, not
+  mirrored: turned round for a right-end panel, AYK enters from below and the customer from above. Runs are nested, they never cross.
+  Cables go out just above the bottom beam (`ye`), or past the diagonal brace of the end post (`yo` / `yj`). Holders without `guide` keep the old rule.
 - **3D racks (`geom.slotRouting`):** runs behind a device use z = rear face − 45 and stay under `slotTop` (the part above). The modules plug into the rear cooling ducts, so there is no space behind them. Vertical runs at `zClamp` on the rear posts. Horizontal runs in the bottom or top rear tray (`geom.rails`).
 - Lanes (`guideLanes`) offset parallel cables by ±9 mm.
 - Thickness: `guideCableOD(cable)` = `cable.od`, else the "OD …" in its Cable spec, else by category (DC 18.5, comm 8 mm); the viewer draws that.
