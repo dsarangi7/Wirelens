@@ -34,10 +34,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Collect the site (page, scripts, assets only)
+      - name: Collect the site (page, scripts, assets, demo video only)
         run: |
           mkdir _site
           cp -r index.html js assets _site/
+          mkdir -p _site/docs && cp -r docs/media _site/docs/      # the video linked in the README
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
         with:
